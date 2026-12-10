@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LTT LinkMouse</string>
+    <string name="accessibility_description">Cho phép máy tính điều khiển điện thoại này bằng chuột và bàn phím: chạm, vuốt, cuộn, quay lại, màn hình chính và gõ chữ vào ô nhập.</string>
+</resources>
