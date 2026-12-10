@@ -24,6 +24,19 @@ final class Ui {
 
     private Ui() { }
 
+    /** Chặn bấm 2 lần liên tiếp (vô tình gọi hành động/mở màn hình 2 lần) trong một khoảng ngắn. */
+    private static long lastClickAt = 0;
+    static View.OnClickListener once(final Runnable action) {
+        return new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastClickAt < 700) return;
+                lastClickAt = now;
+                action.run();
+            }
+        };
+    }
+
     static int dp(Context c, float v) { return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f); }
 
     static Drawable round(Context c, int color, int radiusDp, int strokeColor) {

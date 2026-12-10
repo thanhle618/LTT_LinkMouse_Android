@@ -10,8 +10,8 @@ android {
         applicationId 'vn.ltt.linkmouse'
         minSdk 24
         targetSdk 34
-        versionCode 480
-        versionName '4.8.0'
+        versionCode 481
+        versionName '4.8.1'
     }
 
     buildTypes {

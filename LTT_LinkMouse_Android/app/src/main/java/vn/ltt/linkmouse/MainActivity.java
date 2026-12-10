@@ -12,27 +12,27 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Màn hình chính: chọn chế độ Bị điều khiển hoặc Chuột cảm ứng. */
+/** Màn hình chính: chọn chế độ Bị điều khiển hoặc Chuột cảm ứng. Màn hình cố định, không cuộn lên/xuống. */
 public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView controlledStatus, controlledWho;
     private Button licenseBtn;
     private final Runnable tick = new Runnable() {
-        @Override public void run() { refresh(); ui.postDelayed(this, 1000); }
+        @Override public void run() { refreshFast(); ui.postDelayed(this, 1000); }
+    };
+    /** Việc kiểm tra bản quyền đọc nhiều nơi lưu (có cả MediaStore) nên hơi tốn thời gian — không làm liên tục mỗi giây trên luồng chính (gây giật/đứng khi đang bấm nút), chỉ làm mỗi ít giây và chạy nền. */
+    private final Runnable licenseTick = new Runnable() {
+        @Override public void run() { refreshLicenseAsync(); ui.postDelayed(this, 15000); }
     };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
+        root.setBackgroundColor(Ui.BG);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(Ui.dp(this, 20), Ui.dp(this, 30), Ui.dp(this, 20), Ui.dp(this, 20));
-        scroll.addView(root, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.MATCH_PARENT));
 
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo);
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
         controlledWho.setPadding(0, Ui.dp(this, 6), 0, 0);
         controlledWho.setVisibility(View.GONE);
         controlled.addView(controlledWho);
-        controlled.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(MainActivity.this, ControlledActivity.class)); } });
+        controlled.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, ControlledActivity.class)); } }));
         root.addView(controlled);
 
         LinearLayout pad = Ui.card(this, Color.rgb(20, 110, 96), Color.rgb(12, 66, 70));
@@ -70,15 +70,15 @@ public class MainActivity extends Activity {
         TextView d2 = Ui.text(this, "Dùng như bàn di chuột để điều khiển máy khác.", 13, Color.rgb(190, 232, 222), false);
         d2.setPadding(0, Ui.dp(this, 4), 0, 0);
         pad.addView(d2);
-        pad.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(MainActivity.this, TouchpadActivity.class)); } });
+        pad.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, TouchpadActivity.class)); } }));
         root.addView(pad);
 
         licenseBtn = Ui.button(this, "BẢN QUYỀN", Ui.SLATE);
-        licenseBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(MainActivity.this, LicenseActivity.class)); } });
+        licenseBtn.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, LicenseActivity.class)); } }));
         root.addView(licenseBtn);
 
         Button help = Ui.button(this, "HƯỚNG DẪN", Ui.SLATE);
-        help.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(MainActivity.this, HelpActivity.class)); } });
+        help.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, HelpActivity.class)); } }));
         root.addView(help);
 
         View filler = new View(this);
@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, Ui.dp(this, 6), 0, 0);
         root.addView(ver);
-        setContentView(scroll);
+        setContentView(root);
         Ui.autoFit(this);
     }
 
@@ -112,19 +112,34 @@ public class MainActivity extends Activity {
         catch (Exception e) { return ""; }
     }
 
-    @Override protected void onResume() { super.onResume(); ui.post(tick); }
+    @Override protected void onResume() { super.onResume(); ui.post(tick); ui.post(licenseTick); }
 
-    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); }
+    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); ui.removeCallbacks(licenseTick); }
 
-    private void refresh() {
+    /** Chạy mỗi giây: chỉ đọc 2 biến tĩnh có sẵn trong bộ nhớ, không đụng tới đĩa/MediaStore nên không làm giật máy khi đang thao tác. */
+    private void refreshFast() {
         String m = LinkService.connectedMachine;
         boolean on = LinkService.running;
         controlledStatus.setText(on ? "\u2713\uFE0E Đang mở" : "✘ Đang tắt");
         controlledStatus.setTextColor(on ? Ui.OK : Ui.ERR);
         controlledWho.setText(m == null ? "" : "⇄ Đang bị điều khiển bởi " + m);
         controlledWho.setVisibility(m == null ? View.GONE : View.VISIBLE);
-        vn.ltt.linkmouse.core.LicenseCore.Status ls = AppLicense.status(this);
-        licenseBtn.setText("BẢN QUYỀN");
-        licenseBtn.setTextColor(ls.allowed() ? Color.WHITE : Ui.ERR);
+    }
+
+    /** Kiểm tra bản quyền (có thể phải đọc file/MediaStore) chạy ở luồng nền, chỉ cập nhật giao diện khi xong. */
+    private void refreshLicenseAsync() {
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final vn.ltt.linkmouse.core.LicenseCore.Status ls = AppLicense.status(app);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        licenseBtn.setText("BẢN QUYỀN");
+                        licenseBtn.setTextColor(ls.allowed() ? Color.WHITE : Ui.ERR);
+                    }
+                });
+            }
+        }, "ltt-license-check").start();
     }
 }
