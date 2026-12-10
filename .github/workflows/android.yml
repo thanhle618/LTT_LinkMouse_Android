@@ -8,6 +8,7 @@ on:
     paths:
       - 'LTT_LinkMouse_Android/**'
       - '.github/workflows/android.yml'
+
   workflow_dispatch:
 
 permissions:
@@ -19,13 +20,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Cau hinh Git
+      - name: Cau hinh Git SHA-1
         run: |
           git --version
-          git config --global init.defaultObjectFormat sha256
+          git config --global init.defaultObjectFormat sha1
 
       - name: Lay ma nguon
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
           persist-credentials: false
@@ -44,6 +45,7 @@ jobs:
       - name: Cai dat Android SDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-34" \
