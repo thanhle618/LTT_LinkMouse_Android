@@ -27,8 +27,10 @@ public class ProjectionActivity extends Activity {
         if (request == REQ && result == RESULT_OK && data != null) {
             Intent i = new Intent(this, LinkService.class).setAction("PROJECTION").putExtra("code", result).putExtra("data", data);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            setResult(RESULT_OK); // báo cho màn hình đã gọi activity này (nếu có) biết là đã cấp quyền xong
         } else {
             Toast.makeText(this, "Chưa cho phép chia sẻ màn hình.", Toast.LENGTH_SHORT).show();
+            setResult(RESULT_CANCELED);
         }
         finish();
     }

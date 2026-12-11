@@ -64,7 +64,7 @@ final class ScreenCaster implements LinkServer.ScreenHost {
         }
         // Android 14 bắt buộc đăng ký callback trước khi tạo VirtualDisplay.
         p.registerCallback(new MediaProjection.Callback() {
-            @Override public void onStop() { release(); }
+            @Override public void onStop() { release(); LinkService.projectionLost(); }
         }, main);
     }
 

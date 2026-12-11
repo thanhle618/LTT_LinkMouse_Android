@@ -46,6 +46,7 @@ public class ControlledActivity extends Activity {
     private Button audioButton;
     private LinearLayout screenCard, shareCard;
     private static final int REQ_FILES = 31;
+    private static final int REQ_PROJ = 32;
     private ScrollView logScroll;
 
     private final Runnable tick = new Runnable() {
@@ -264,6 +265,16 @@ public class ControlledActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_PROJ) {
+            if (res == RESULT_OK) {
+                // Máy nền (LinkService) xử lý kết quả cấp quyền không đồng bộ ngay tức khắc: chờ một chút rồi mới
+                // thử bật kết nối tiếp, để chắc chắn đã kịp ghi nhận quyền chia sẻ màn hình.
+                ui.postDelayed(new Runnable() { public void run() { toggleService(); } }, 400);
+            } else {
+                showNotice("Chưa cấp quyền chia sẻ màn hình nên chưa bật kết nối được.", true);
+            }
+            return;
+        }
         if (req != REQ_FILES || res != RESULT_OK || data == null) return;
         java.util.List<android.net.Uri> uris = new java.util.ArrayList<>();
         if (data.getClipData() != null) { for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri()); }
@@ -315,6 +326,18 @@ public class ControlledActivity extends Activity {
                     .setTitle("Cần bật Trợ năng")
                     .setMessage("Vào Cài đặt, chọn LTT LinkMouse rồi bật công tắc. Sau đó quay lại đây.")
                     .setPositiveButton("Mở cài đặt", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { openAccessibility(); } })
+                    .setNegativeButton("Để sau", null).show();
+            return;
+        }
+        if (!LinkService.hasProjection()) {
+            showNotice("Cần cấp quyền chia sẻ màn hình trước khi bật kết nối.", true);
+            new AlertDialog.Builder(this)
+                    .setTitle("Cần cấp quyền chia sẻ màn hình")
+                    .setMessage("Máy điều khiển cần xem được màn hình máy này. Cấp quyền xong sẽ tự bật kết nối luôn, không cần bấm lại.")
+                    .setPositiveButton("Cấp quyền", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
+                        try { startActivityForResult(new Intent(ControlledActivity.this, ProjectionActivity.class), REQ_PROJ); }
+                        catch (RuntimeException e) { showNotice("Máy này không hỗ trợ chia sẻ màn hình.", true); }
+                    } })
                     .setNegativeButton("Để sau", null).show();
             return;
         }

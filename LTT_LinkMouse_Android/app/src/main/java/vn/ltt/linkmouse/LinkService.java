@@ -75,6 +75,16 @@ public class LinkService extends Service {
         updateNotification(streaming ? "Đang chia sẻ màn hình cho " + connectedMachine : "Đang bị điều khiển bởi " + connectedMachine);
     }
 
+    /** Android (hoặc người dùng) thu hồi quyền chia sẻ màn hình giữa chừng: làm mới thông báo để nút cấp quyền hiện lại. */
+    static void projectionLost() {
+        final LinkService s = instance;
+        if (s == null) return;
+        s.main.post(new Runnable() { public void run() {
+            LinkService t = instance;
+            if (t != null) t.updateNotification(t.connectedMachine == null ? "Đang chờ kết nối" : "Đang bị điều khiển bởi " + t.connectedMachine);
+        } });
+    }
+
     static synchronized List<String> logLines() { return new ArrayList<>(LOG); }
 
     /** Dòng bắt đầu bằng "!" là lỗi, hiển thị màu đỏ. */
@@ -140,14 +150,14 @@ public class LinkService extends Service {
     private void handleProjection(Intent intent) {
         try {
             startForegroundCompat();
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(1, buildNotification("Đang chờ kết nối"), fgTypes() | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            }
             android.media.projection.MediaProjectionManager mpm = (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
             Intent data = intent.getParcelableExtra("data");
             android.media.projection.MediaProjection mp = mpm.getMediaProjection(intent.getIntExtra("code", 0), data);
             if (caster == null) caster = new ScreenCaster(this);
-            caster.setProjection(mp);
+            caster.setProjection(mp); // đặt trước: để thông báo build lại ngay bên dưới biết đã có quyền, tự ẩn nút "CHIA SẺ MÀN HÌNH"
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, buildNotification("Đang chờ kết nối"), fgTypes() | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            }
             if (server != null) server.setScreenHost(caster);
             addLog("Đã cho phép chia sẻ màn hình");
         } catch (RuntimeException e) {
@@ -258,6 +268,13 @@ public class LinkService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setContentTitle("LTT LinkMouse").setContentText(text).setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setContentIntent(pi).setOngoing(true).addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "TẮT", sp).build());
+        // Chưa cấp quyền chia sẻ màn hình (hoặc Android/hệ thống vừa thu hồi): thêm nút cấp quyền ngay trên thông báo,
+        // bấm là hiện thẳng hộp thoại hệ thống, khỏi phải mở app. Tự ẩn đi khi đã có quyền.
+        if (caster == null || !caster.hasProjection()) {
+            Intent grant = new Intent(this, ProjectionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent gp = PendingIntent.getActivity(this, 2, grant, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_share, "CHIA SẺ MÀN HÌNH", gp).build());
+        }
         return b.build();
     }
 
