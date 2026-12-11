@@ -73,7 +73,7 @@ public class ControlledActivity extends Activity {
         TextView help = Ui.text(this, "Hướng dẫn", 13, Ui.CYAN, true);
         help.setPadding(dp(14), dp(8), dp(14), dp(8));
         help.setBackground(Ui.pressable(this, Ui.round(this, Ui.PANEL, 18, Ui.LINE)));
-        help.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(ControlledActivity.this, HelpActivity.class)); } });
+        help.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(ControlledActivity.this, HelpActivity.class)); } }));
         head.addView(help);
         root.addView(head);
 
@@ -103,7 +103,7 @@ public class ControlledActivity extends Activity {
         why.setPadding(0, dp(2), 0, 0);
         access.addView(why);
         accessButton = Ui.button(this, "MỞ CÀI ĐẶT TRỢ NĂNG", Ui.BLUE);
-        accessButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openAccessibility(); } });
+        accessButton.setOnClickListener(Ui.once(new Runnable() { public void run() { openAccessibility(); } }));
         access.addView(accessButton);
         LinearLayout.LayoutParams lpAccess = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lpAccess.topMargin = dp(18);
@@ -119,7 +119,7 @@ public class ControlledActivity extends Activity {
         whyBattery.setPadding(0, dp(2), 0, 0);
         battery.addView(whyBattery);
         batteryButton = Ui.button(this, "TẮT TỐI ƯU PIN", Ui.BLUE);
-        batteryButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openBattery(); } });
+        batteryButton.setOnClickListener(Ui.once(new Runnable() { public void run() { openBattery(); } }));
         battery.addView(batteryButton);
         LinearLayout.LayoutParams lpBattery = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lpBattery.topMargin = dp(12);
@@ -135,7 +135,7 @@ public class ControlledActivity extends Activity {
         whyScreen.setPadding(0, dp(2), 0, 0);
         screenCard.addView(whyScreen);
         screenButton = Ui.button(this, "CHO PHÉP CHIA SẺ MÀN HÌNH", Ui.BLUE);
-        screenButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(ControlledActivity.this, ProjectionActivity.class)); } });
+        screenButton.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(ControlledActivity.this, ProjectionActivity.class)); } }));
         screenCard.addView(screenButton);
         audioState = Ui.text(this, "", 14, Color.WHITE, true);
         audioState.setPadding(0, dp(12), 0, 0);
@@ -144,7 +144,7 @@ public class ControlledActivity extends Activity {
         whyAudio.setPadding(0, dp(2), 0, 0);
         screenCard.addView(whyAudio);
         audioButton = Ui.button(this, "CHO PHÉP GIAO TIẾP (MICRO)", Ui.BLUE);
-        audioButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); } });
+        audioButton.setOnClickListener(Ui.once(new Runnable() { public void run() { if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); } }));
         screenCard.addView(audioButton);
         if (Build.VERSION.SDK_INT < 28) {
             adminState = Ui.text(this, "", 14, Color.WHITE, true);
@@ -154,12 +154,12 @@ public class ControlledActivity extends Activity {
             whyAdmin.setPadding(0, dp(2), 0, 0);
             screenCard.addView(whyAdmin);
             adminButton = Ui.button(this, "CHO PHÉP KHÓA MÀN HÌNH TỪ XA", Ui.BLUE);
-            adminButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            adminButton.setOnClickListener(Ui.once(new Runnable() { public void run() {
                 Intent i = new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
                 i.putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, LockAdmin.name(ControlledActivity.this));
                 i.putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Cho phép máy điều khiển tắt màn hình máy này bằng nút nguồn.");
                 try { startActivity(i); } catch (RuntimeException e) { Toast.makeText(ControlledActivity.this, "Máy không hỗ trợ.", Toast.LENGTH_SHORT).show(); }
-            } });
+            } }));
             screenCard.addView(adminButton);
         }
         LinearLayout.LayoutParams lpScreen = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -175,7 +175,7 @@ public class ControlledActivity extends Activity {
         whyShare.setPadding(0, dp(2), 0, 0);
         shareCard.addView(whyShare);
         Button sendClip = Ui.button(this, "GỬI CLIPBOARD", Ui.BLUE);
-        sendClip.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { shareClipboard(); } });
+        sendClip.setOnClickListener(Ui.once(new Runnable() { public void run() { shareClipboard(); } }));
         shareCard.addView(sendClip);
         autoClipButton = Ui.button(this, "", Ui.BLUE);
         autoClipButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
@@ -186,14 +186,14 @@ public class ControlledActivity extends Activity {
         autoClipButton.setText(autoClipLabel());
         shareCard.addView(autoClipButton);
         Button sendFiles = Ui.button(this, "GỬI TỆP…", Ui.BLUE);
-        sendFiles.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pickFiles(); } });
+        sendFiles.setOnClickListener(Ui.once(new Runnable() { public void run() { pickFiles(); } }));
         shareCard.addView(sendFiles);
         LinearLayout.LayoutParams lpShare = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lpShare.topMargin = dp(12);
         root.addView(shareCard, lpShare);
 
         toggle = Ui.button(this, "BẬT KẾT NỐI", Ui.GREEN);
-        toggle.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { toggleService(); } });
+        toggle.setOnClickListener(Ui.once(new Runnable() { public void run() { toggleService(); } }));
         root.addView(toggle);
 
         notice = Ui.text(this, "", 13, Ui.ERR, true);

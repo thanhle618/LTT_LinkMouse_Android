@@ -93,13 +93,13 @@ public class PadSettingsActivity extends Activity {
         reset.setBackground(Ui.pressable(this, Ui.round(this, Ui.PANEL, 12, Ui.ERR)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 26);
-        reset.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
+        reset.setOnClickListener(Ui.once(new Runnable() {
+            public void run() {
                 new AlertDialog.Builder(PadSettingsActivity.this).setTitle("Khôi phục mặc định?").setMessage("Mọi cài đặt chuột cảm ứng sẽ về ban đầu.")
                         .setPositiveButton("Khôi phục", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { prefs.resetPad(); build(); } })
                         .setNegativeButton("Hủy", null).show();
             }
-        });
+        }));
         root.addView(reset, lp);
         setContentView(scroll);
         Ui.autoFit(this);

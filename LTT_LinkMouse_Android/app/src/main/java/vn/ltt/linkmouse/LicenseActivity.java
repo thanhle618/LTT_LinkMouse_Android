@@ -74,7 +74,7 @@ public class LicenseActivity extends Activity {
         LinearLayout.LayoutParams lpCopy = new LinearLayout.LayoutParams(Ui.dp(this, 104), LinearLayout.LayoutParams.WRAP_CONTENT);
         lpCopy.leftMargin = Ui.dp(this, 8);
         copy.setLayoutParams(lpCopy);
-        copy.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { copyText(AppLicense.code(LicenseActivity.this)); } });
+        copy.setOnClickListener(Ui.once(new Runnable() { public void run() { copyText(AppLicense.code(LicenseActivity.this)); } }));
         codeRow.addView(copy);
         col.addView(codeRow);
 
@@ -93,19 +93,19 @@ public class LicenseActivity extends Activity {
         col.addView(error);
 
         Button paste = Ui.button(this, "DÁN TỪ BỘ NHỚ TẠM", Ui.SLATE);
-        paste.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { key.setText(clipboard()); } });
+        paste.setOnClickListener(Ui.once(new Runnable() { public void run() { key.setText(clipboard()); } }));
         col.addView(paste);
         Button activate = Ui.button(this, "KÍCH HOẠT", Ui.GREEN);
-        activate.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { activate(); } });
+        activate.setOnClickListener(Ui.once(new Runnable() { public void run() { activate(); } }));
         col.addView(activate);
 
         TextView buy = Ui.text(this, "Mua key hoặc hỗ trợ:", 12, Ui.MUTED, false);
         buy.setPadding(Ui.dp(this, 2), Ui.dp(this, 22), 0, 0);
         col.addView(buy);
         TextView who = Ui.text(this, "Lê Tiến Thành • 0345.618.571", 18, Color.rgb(80, 230, 130), true);
-        who.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:0345618571"))); } catch (RuntimeException ignored) { } }
-        });
+        who.setOnClickListener(Ui.once(new Runnable() {
+            public void run() { try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:0345618571"))); } catch (RuntimeException ignored) { } }
+        }));
         col.addView(who);
         setContentView(scroll);
         Ui.autoFit(this);

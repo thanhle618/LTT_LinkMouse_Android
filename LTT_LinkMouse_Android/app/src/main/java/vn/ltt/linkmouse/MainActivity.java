@@ -12,9 +12,12 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Màn hình chính: chọn chế độ Bị điều khiển hoặc Chuột cảm ứng. Màn hình cố định, không cuộn lên/xuống. */
+/** Màn hình chính: chọn chế độ Bị điều khiển hoặc Chuột cảm ứng. Bình thường màn hình đứng yên (không cuộn);
+ * chỉ khi máy quá nhỏ/chữ hệ thống phóng to khiến nội dung dài hơn màn hình, cho phép cuộn một chút để
+ * không bị mất chữ ở cuối (dòng tác giả/phiên bản) thay vì cắt mất như trước. */
 public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView controlledStatus, controlledWho;
@@ -103,7 +106,14 @@ public class MainActivity extends Activity {
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, Ui.dp(this, 6), 0, 0);
         root.addView(ver);
-        setContentView(root);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFillViewport(true); // đủ chỗ thì nội dung đứng yên như màn cố định, không có cảm giác cuộn
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(root, new ScrollView.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
         Ui.autoFit(this);
     }
 

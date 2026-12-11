@@ -140,11 +140,11 @@ public class TouchpadActivity extends Activity {
         col.addView(pin);
 
         connect = Ui.button(this, "KẾT NỐI", Ui.GREEN);
-        connect.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startConnect(); } });
+        connect.setOnClickListener(Ui.once(new Runnable() { public void run() { startConnect(); } }));
         col.addView(connect);
 
         Button settings = Ui.button(this, "CÀI ĐẶT", Ui.SLATE);
-        settings.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(TouchpadActivity.this, PadSettingsActivity.class)); } });
+        settings.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(TouchpadActivity.this, PadSettingsActivity.class)); } }));
         col.addView(settings);
 
         status = Ui.text(this, "", 14, Color.WHITE, true);
@@ -506,7 +506,7 @@ public class TouchpadActivity extends Activity {
         TextView t = Ui.text(this, label, 15, color, false);
         t.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
         t.setBackground(Ui.pressable(this, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)));
-        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dialog.dismiss(); action.run(); } });
+        t.setOnClickListener(Ui.once(new Runnable() { public void run() { dialog.dismiss(); action.run(); } }));
         parent.addView(t);
     }
 
@@ -563,11 +563,11 @@ public class TouchpadActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8));
         t.setBackground(Ui.pressable(this, Ui.round(this, selected ? Ui.CYAN : Color.rgb(22, 30, 42), 10, Ui.LINE)));
-        t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+        t.setOnClickListener(Ui.once(new Runnable() { public void run() {
             if (screenView == null) { Toast.makeText(TouchpadActivity.this, "Hãy bật Xem màn hình máy kia trước.", Toast.LENGTH_SHORT).show(); dialog.dismiss(); return; }
             action.run();
             dialog.dismiss();
-        } });
+        } }));
         return t;
     }
 
@@ -682,7 +682,7 @@ public class TouchpadActivity extends Activity {
         NavIconView v = new NavIconView(this, NavIconView.STAR);
         v.setBackground(Ui.pressable(this, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)));
         v.setClickable(true);
-        v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { buzz(); showMore(); } });
+        v.setOnClickListener(Ui.once(new Runnable() { public void run() { buzz(); showMore(); } }));
         return v;
     }
 

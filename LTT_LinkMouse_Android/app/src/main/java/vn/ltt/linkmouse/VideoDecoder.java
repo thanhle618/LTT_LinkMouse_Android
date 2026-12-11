@@ -17,7 +17,9 @@ final class VideoDecoder {
     private static final class Frame { byte[] d; int w, h, flags; }
 
     private final Callback cb;
-    private final LinkedBlockingQueue<Frame> queue = new LinkedBlockingQueue<>(10);
+    /** Hàng đợi khung cố tình để NGẮN: đầy nhanh hơn thì bỏ bớt khung cũ sớm hơn, tránh dồn ứ làm trễ hình
+     * (trước đây 10 khung ~ có thể trễ tới hơn 300ms ở 30fps mới xả; nay tối đa chỉ còn khoảng 3 khung ~100ms). */
+    private final LinkedBlockingQueue<Frame> queue = new LinkedBlockingQueue<>(3);
     private volatile Surface surface;
     private volatile boolean run = true;
     private MediaCodec codec;
