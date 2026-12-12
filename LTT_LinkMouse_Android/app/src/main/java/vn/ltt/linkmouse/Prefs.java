@@ -28,6 +28,10 @@ final class Prefs {
     String padPin() { return sp.getString("padPin", ""); }
     void padPin(String v) { sp.edit().putString("padPin", v).apply(); }
 
+    /** Danh sách máy đã lưu để chuyển nhanh (chuột cảm ứng), dạng JSON — xem SavedDevices. */
+    String savedDevicesJson() { return sp.getString("savedDevices", "[]"); }
+    void savedDevicesJson(String v) { sp.edit().putString("savedDevices", v).apply(); }
+
     int padSensitivity() { return sp.getInt("padSens", 15); }
     void padSensitivity(int v) { sp.edit().putInt("padSens", v).apply(); }
 

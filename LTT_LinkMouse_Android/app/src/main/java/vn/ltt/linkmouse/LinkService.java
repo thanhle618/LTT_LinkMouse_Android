@@ -150,15 +150,17 @@ public class LinkService extends Service {
     private void handleProjection(Intent intent) {
         try {
             startForegroundCompat();
+            // Android 14+: phải chuyển sang loại dịch vụ mediaProjection TRƯỚC khi gọi getMediaProjection, nếu không bị SecurityException.
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, buildNotification("Đang chờ kết nối"), fgTypes() | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            }
             android.media.projection.MediaProjectionManager mpm = (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
             Intent data = intent.getParcelableExtra("data");
             android.media.projection.MediaProjection mp = mpm.getMediaProjection(intent.getIntExtra("code", 0), data);
             if (caster == null) caster = new ScreenCaster(this);
-            caster.setProjection(mp); // đặt trước: để thông báo build lại ngay bên dưới biết đã có quyền, tự ẩn nút "CHIA SẺ MÀN HÌNH"
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(1, buildNotification("Đang chờ kết nối"), fgTypes() | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            }
+            caster.setProjection(mp);
             if (server != null) server.setScreenHost(caster);
+            updateNotification(connectedMachine == null ? "Đang chờ kết nối" : "Đang bị điều khiển bởi " + connectedMachine); // ẩn nút "CHIA SẺ MÀN HÌNH"
             addLog("Đã cho phép chia sẻ màn hình");
         } catch (RuntimeException e) {
             addLog("!Không bật được chia sẻ màn hình: " + e.getMessage());

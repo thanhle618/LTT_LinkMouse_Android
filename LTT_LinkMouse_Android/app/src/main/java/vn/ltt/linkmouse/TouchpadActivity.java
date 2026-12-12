@@ -55,9 +55,10 @@ public class TouchpadActivity extends Activity {
     private final Map<String, Device> found = new LinkedHashMap<>();
     private Prefs prefs;
     private PadSettings ps;
+    private SavedDevices savedDevices;
     private FrameLayout root;
     private ScrollView setup;
-    private LinearLayout pcList, padPanel;
+    private LinearLayout pcList, savedList, padPanel;
     private android.widget.EditText host;
     private SecretField pin;
     private TextView status;
@@ -90,6 +91,7 @@ public class TouchpadActivity extends Activity {
         super.onCreate(b);
         prefs = new Prefs(this);
         ps = new PadSettings(prefs);
+        savedDevices = new SavedDevices(prefs);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -119,6 +121,12 @@ public class TouchpadActivity extends Activity {
         head.addView(chip("Hướng dẫn", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(TouchpadActivity.this, HelpActivity.class)); } }));
         col.addView(head);
 
+        col.addView(Ui.label(this, "MÁY ĐÃ LƯU (chạm để chuyển nhanh)"));
+        savedList = new LinearLayout(this);
+        savedList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(savedList);
+        renderSaved();
+
         col.addView(Ui.label(this, "THIẾT BỊ TRONG MẠNG"));
         pcList = new LinearLayout(this);
         pcList.setOrientation(LinearLayout.VERTICAL);
@@ -131,7 +139,7 @@ public class TouchpadActivity extends Activity {
         host.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            public void afterTextChanged(android.text.Editable e) { renderList(); }
+            public void afterTextChanged(android.text.Editable e) { renderList(); renderSaved(); }
         });
         col.addView(host);
 
@@ -190,6 +198,63 @@ public class TouchpadActivity extends Activity {
             row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { host.setText(d.ip); } });
             pcList.addView(row);
         }
+    }
+
+    /** Danh sách máy đã kết nối thành công trước đây: chạm vào là điền sẵn IP/mã rồi kết nối luôn (đổi máy nhanh,
+     * kể cả khi đang điều khiển máy khác — vào Thêm → Ngắt kết nối rồi chạm máy khác ở đây là chuyển ngay). */
+    private void renderSaved() {
+        if (savedList == null) return;
+        savedList.removeAllViews();
+        List<SavedDevices.Entry> list = savedDevices.list();
+        if (list.isEmpty()) {
+            TextView none = Ui.text(this, "Chưa có máy nào. Kết nối thành công lần đầu sẽ tự lưu vào đây.", 13, Ui.MUTED, false);
+            none.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, Ui.dp(this, 4));
+            savedList.addView(none);
+            return;
+        }
+        String selected = host == null ? "" : host.getText().toString().trim();
+        for (final SavedDevices.Entry e : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+            boolean sel = e.ip.equals(selected);
+            row.setBackground(Ui.pressable(this, Ui.round(this, sel ? Color.rgb(24, 52, 84) : Ui.CARD, 12, sel ? Ui.CYAN : Ui.LINE)));
+            row.addView(Ui.text(this, e.name, 15, Color.WHITE, true));
+            row.addView(Ui.text(this, e.ip, 12, Ui.MUTED, false));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = Ui.dp(this, 6);
+            row.setLayoutParams(lp);
+            row.setOnClickListener(Ui.once(new Runnable() { public void run() {
+                host.setText(e.ip);
+                pin.setText(e.pin);
+                startConnect();
+            } }));
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { savedDeviceMenu(e); return true; }
+            });
+            savedList.addView(row);
+        }
+    }
+
+    /** Giữ một máy đã lưu để đổi tên hoặc xóa khỏi danh sách. */
+    private void savedDeviceMenu(final SavedDevices.Entry e) {
+        new AlertDialog.Builder(this).setTitle(e.name)
+                .setItems(new CharSequence[]{"Đổi tên", "Xóa khỏi danh sách"}, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) renameSavedDevice(e); else { savedDevices.remove(e.ip); renderSaved(); }
+                    }
+                }).setNegativeButton("Đóng", null).show();
+    }
+
+    private void renameSavedDevice(final SavedDevices.Entry e) {
+        final android.widget.EditText field = Ui.field(this, e.name, InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this).setTitle("Đổi tên máy").setView(field)
+                .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        String n = field.getText().toString().trim();
+                        if (!n.isEmpty()) { savedDevices.rename(e.ip, n); renderSaved(); }
+                    }
+                }).setNegativeButton("Hủy", null).show();
     }
 
     private void startFinder() {
@@ -257,7 +322,15 @@ public class TouchpadActivity extends Activity {
             public void run() {
                 try {
                     final LinkClient c = openClient(ip, secret);
-                    ui.post(new Runnable() { public void run() { connecting = false; showPad(c); } });
+                    ui.post(new Runnable() { public void run() {
+                        connecting = false;
+                        // Kết nối thành công: tự lưu (hoặc cập nhật) vào "MÁY ĐÃ LƯU" để lần sau chuyển nhanh.
+                        Device found2 = found.get(ip);
+                        String nm = found2 != null ? found2.name : savedDevices.existingName(ip);
+                        savedDevices.upsert(nm == null ? ip : nm, ip, secret);
+                        renderSaved();
+                        showPad(c);
+                    } });
                 } catch (final IOException e) {
                     ui.post(new Runnable() { public void run() {
                         connecting = false; connect.setEnabled(true);

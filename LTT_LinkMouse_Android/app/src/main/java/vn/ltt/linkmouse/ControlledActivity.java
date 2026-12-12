@@ -266,12 +266,11 @@ public class ControlledActivity extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_PROJ) {
-            if (res == RESULT_OK) {
-                // Máy nền (LinkService) xử lý kết quả cấp quyền không đồng bộ ngay tức khắc: chờ một chút rồi mới
-                // thử bật kết nối tiếp, để chắc chắn đã kịp ghi nhận quyền chia sẻ màn hình.
-                ui.postDelayed(new Runnable() { public void run() { toggleService(); } }, 400);
-            } else {
-                showNotice("Chưa cấp quyền chia sẻ màn hình nên chưa bật kết nối được.", true);
+            if (res != RESULT_OK) {
+                // Từ chối cấp quyền: vẫn bật kết nối (chuột/phím vẫn dùng được), chỉ không có hình màn hình.
+                Intent i = new Intent(this, LinkService.class);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+                showNotice("Chưa cấp quyền chia sẻ màn hình: đã bật kết nối nhưng chưa xem được màn hình. Cấp lại bằng nút trên thông báo.", true);
             }
             return;
         }
@@ -329,18 +328,6 @@ public class ControlledActivity extends Activity {
                     .setNegativeButton("Để sau", null).show();
             return;
         }
-        if (!LinkService.hasProjection()) {
-            showNotice("Cần cấp quyền chia sẻ màn hình trước khi bật kết nối.", true);
-            new AlertDialog.Builder(this)
-                    .setTitle("Cần cấp quyền chia sẻ màn hình")
-                    .setMessage("Máy điều khiển cần xem được màn hình máy này. Cấp quyền xong sẽ tự bật kết nối luôn, không cần bấm lại.")
-                    .setPositiveButton("Cấp quyền", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
-                        try { startActivityForResult(new Intent(ControlledActivity.this, ProjectionActivity.class), REQ_PROJ); }
-                        catch (RuntimeException e) { showNotice("Máy này không hỗ trợ chia sẻ màn hình.", true); }
-                    } })
-                    .setNegativeButton("Để sau", null).show();
-            return;
-        }
         String p = pin.getText().trim();
         if (p.length() < Crypto.MIN_PIN) { showNotice("Mã bảo mật cần ít nhất " + Crypto.MIN_PIN + " ký tự.", true); return; }
         int portNumber;
@@ -349,6 +336,11 @@ public class ControlledActivity extends Activity {
         notice.setVisibility(View.GONE);
         prefs.pin(p); prefs.port(portNumber); prefs.name(name.getText().toString());
         prefs.wantRunning(true);
+        if (!LinkService.hasProjection()) {
+            // Chưa có quyền chia sẻ màn hình: hiện hộp thoại hệ thống ngay; ProjectionActivity tự bật dịch vụ kèm quyền vừa cấp.
+            try { startActivityForResult(new Intent(this, ProjectionActivity.class), REQ_PROJ); return; }
+            catch (RuntimeException e) { showNotice("Máy này không hỗ trợ chia sẻ màn hình, vẫn bật kết nối không có hình.", true); }
+        }
         Intent i = new Intent(this, LinkService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
     }
