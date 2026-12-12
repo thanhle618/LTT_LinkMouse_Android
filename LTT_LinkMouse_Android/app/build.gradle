@@ -10,8 +10,8 @@ android {
         applicationId 'vn.ltt.linkmouse'
         minSdk 24
         targetSdk 34
-        versionCode 486
-        versionName '4.8.6'
+        versionCode 488
+        versionName '4.8.8'
     }
 
     buildTypes {
@@ -24,4 +24,9 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+}
+
+dependencies {
+    // Thư viện QR thuần Java (không cần AndroidX): tạo mã ghép máy và giải mã khi quét.
+    implementation 'com.google.zxing:core:3.5.3'
 }

@@ -196,6 +196,9 @@ public class ControlledActivity extends Activity {
         toggle = Ui.button(this, "BẬT KẾT NỐI", Ui.GREEN);
         toggle.setOnClickListener(Ui.once(new Runnable() { public void run() { toggleService(); } }));
         root.addView(toggle);
+        Button qrButton = Ui.button(this, "HIỆN MÃ QR ĐỂ GHÉP MÁY", Ui.BLUE);
+        qrButton.setOnClickListener(Ui.once(new Runnable() { public void run() { showQr(); } }));
+        root.addView(qrButton);
 
         notice = Ui.text(this, "", 13, Ui.ERR, true);
         notice.setVisibility(View.GONE);
@@ -268,8 +271,6 @@ public class ControlledActivity extends Activity {
         if (req == REQ_PROJ) {
             if (res != RESULT_OK) {
                 // Từ chối cấp quyền: vẫn bật kết nối (chuột/phím vẫn dùng được), chỉ không có hình màn hình.
-                Intent i = new Intent(this, LinkService.class);
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
                 showNotice("Chưa cấp quyền chia sẻ màn hình: đã bật kết nối nhưng chưa xem được màn hình. Cấp lại bằng nút trên thông báo.", true);
             }
             return;
@@ -398,6 +399,32 @@ public class ControlledActivity extends Activity {
         log.setText(l);
         if (!before.equals(log.getText().toString())) logScroll.post(new Runnable() { public void run() { logScroll.fullScroll(View.FOCUS_DOWN); } });
         if (LinkService.error != null) showNotice(LinkService.error, true);
+    }
+
+    /** Hiện mã QR chứa IP, cổng, mã bảo mật, tên máy này để máy điều khiển quét là kết nối. */
+    private void showQr() {
+        String ip = localIp();
+        String p = pin.getText().trim();
+        int portNumber;
+        try { portNumber = Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { portNumber = prefs.port(); }
+        if (ip == null) { showNotice("Chưa có Wi-Fi nên chưa tạo được mã QR.", true); return; }
+        if (p.length() < Crypto.MIN_PIN) { showNotice("Hãy nhập mã bảo mật (ít nhất " + Crypto.MIN_PIN + " ký tự) rồi hiện mã QR.", true); return; }
+        String nm = name.getText().toString().trim();
+        android.graphics.Bitmap bm = QrPair.bitmap(QrPair.build(ip, portNumber, p, nm.isEmpty() ? android.os.Build.MODEL : nm), 720);
+        if (bm == null) { showNotice("Không tạo được mã QR.", true); return; }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(8));
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageBitmap(bm);
+        iv.setBackgroundColor(Color.WHITE);
+        box.addView(iv, new LinearLayout.LayoutParams(dp(260), dp(260)));
+        TextView tip = Ui.text(this, ip + ":" + portNumber + "\nMở Chuột cảm ứng ở máy kia, bấm QUÉT QR GHÉP MÁY.\nMã chứa cả mã bảo mật nên chỉ cho người tin cậy quét.", 12, Color.DKGRAY, false);
+        tip.setGravity(android.view.Gravity.CENTER);
+        tip.setPadding(0, dp(10), 0, 0);
+        box.addView(tip);
+        new AlertDialog.Builder(this).setTitle("Mã QR ghép máy").setView(box).setPositiveButton("Đóng", null).show();
     }
 
     private static String localIp() {

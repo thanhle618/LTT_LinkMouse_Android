@@ -30,6 +30,11 @@ public class ProjectionActivity extends Activity {
             setResult(RESULT_OK); // báo cho màn hình đã gọi activity này (nếu có) biết là đã cấp quyền xong
         } else {
             Toast.makeText(this, "Chưa cho phép chia sẻ màn hình.", Toast.LENGTH_SHORT).show();
+            // Người dùng đã bấm bật kết nối (ô nhanh hoặc nút trong app) mà từ chối quyền: vẫn bật để dùng chuột/phím.
+            if (new Prefs(this).wantRunning() && !LinkService.running) {
+                Intent i = new Intent(this, LinkService.class);
+                try { if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i); } catch (RuntimeException ignored) { }
+            }
             setResult(RESULT_CANCELED);
         }
         finish();

@@ -53,6 +53,7 @@ public class TouchpadActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, Device> found = new LinkedHashMap<>();
+    private static final int REQ_SCAN = 52;
     private Prefs prefs;
     private PadSettings ps;
     private SavedDevices savedDevices;
@@ -98,6 +99,10 @@ public class TouchpadActivity extends Activity {
         buildSetup();
         setContentView(root);
         Ui.autoFit(this);
+        // Mở lần đầu: tự nối vào máy dùng gần nhất (Ngắt kết nối chủ động thì không tự nối lại).
+        if (b == null && ps.autoOpen() && !prefs.lastHost().isEmpty()) {
+            ui.postDelayed(new Runnable() { public void run() { if (pad == null && !connecting && !isFinishing()) startConnect(); } }, 400);
+        }
     }
 
     // ---------- Màn hình kết nối ----------
@@ -150,6 +155,10 @@ public class TouchpadActivity extends Activity {
         connect = Ui.button(this, "KẾT NỐI", Ui.GREEN);
         connect.setOnClickListener(Ui.once(new Runnable() { public void run() { startConnect(); } }));
         col.addView(connect);
+
+        Button scan = Ui.button(this, "QUÉT QR GHÉP MÁY", Ui.BLUE);
+        scan.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivityForResult(new Intent(TouchpadActivity.this, ScanActivity.class), REQ_SCAN); } }));
+        col.addView(scan);
 
         Button settings = Ui.button(this, "CÀI ĐẶT", Ui.SLATE);
         settings.setOnClickListener(Ui.once(new Runnable() { public void run() { startActivity(new Intent(TouchpadActivity.this, PadSettingsActivity.class)); } }));
@@ -536,11 +545,10 @@ public class TouchpadActivity extends Activity {
         scroll.addView(content);
         final AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll).create();
 
-        // 7 nút đầu: máy kia.
+        // 6 nút đầu: điều khiển máy kia.
         menuItem(content, dialog, COL_REMOTE, "Tắt tiếng máy kia", keyAction(KeyMap.VOL_MUTE));
         menuItem(content, dialog, COL_REMOTE, "Thông báo", keyAction(KeyMap.NOTIFICATIONS));
         menuItem(content, dialog, COL_REMOTE, "Cài đặt nhanh", keyAction(KeyMap.QUICK_SETTINGS));
-        menuItem(content, dialog, COL_REMOTE, "Chụp màn hình máy kia (lưu vào Ảnh)", new Runnable() { public void run() { saveRemoteShot(); } });
         menuItem(content, dialog, COL_REMOTE, "Nút nguồn (tắt/bật màn hình)", keyAction(KeyMap.POWER_TOGGLE));
         menuItem(content, dialog, COL_REMOTE, "Mở khóa (vuốt lên)", keyAction(KeyMap.UNLOCK));
         menuItem(content, dialog, COL_REMOTE, "Menu nguồn (tắt máy, khởi động lại)", keyAction(KeyMap.POWER_MENU));
@@ -549,6 +557,7 @@ public class TouchpadActivity extends Activity {
 
         // Các mục còn lại: máy này.
         menuItem(content, dialog, COL_LOCAL, screenMode ? "Chuyển sang bàn di chuột" : "Xem màn hình máy kia", new Runnable() { public void run() { screenMode = !screenMode; buildPad(); applyBars(); } });
+        menuItem(content, dialog, COL_LOCAL, "Chụp màn hình máy kia (lưu vào máy này)", new Runnable() { public void run() { saveRemoteShot(); } });
         menuItem(content, dialog, COL_LOCAL, typerOpen ? "Gõ chữ: đang mở (bấm để đóng)" : "Gõ chữ", new Runnable() { public void run() { typerOpen = !typerOpen; buildPad(); applyBars(); } });
         menuItem(content, dialog, COL_LOCAL, "Gửi tin (hiện ở thông báo máy kia)", new Runnable() { public void run() { promptSendMessage(); } });
         menuItem(content, dialog, COL_LOCAL, screenView != null && screenView.audioOn() ? "Giao tiếp: đang bật (bấm để tắt)" : "Giao tiếp: nghe và nói với máy kia", new Runnable() { public void run() { toggleTalk(); } });
@@ -724,6 +733,20 @@ public class TouchpadActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_SCAN) {
+            if (res == RESULT_OK && data != null && pad == null) {
+                // Quét được mã ghép máy: điền sẵn rồi kết nối luôn.
+                String ip = data.getStringExtra("ip");
+                if (ip == null || ip.isEmpty()) return;
+                prefs.port(data.getIntExtra("port", prefs.port()));
+                String nm = data.getStringExtra("name");
+                if (nm != null && !nm.isEmpty() && savedDevices.existingName(ip) == null) savedDevices.upsert(nm, ip, data.getStringExtra("pin"));
+                host.setText(ip);
+                pin.setText(data.getStringExtra("pin") == null ? "" : data.getStringExtra("pin"));
+                startConnect();
+            }
+            return;
+        }
         if (req != REQ_SEND_FILES || res != RESULT_OK || data == null) return;
         List<android.net.Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) { for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri()); }

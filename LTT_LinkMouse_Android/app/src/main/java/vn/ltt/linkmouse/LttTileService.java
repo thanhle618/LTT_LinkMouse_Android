@@ -65,6 +65,11 @@ public class LttTileService extends TileService {
                 && batteryOk();
         if (!ready) { openApp(); return; }
         p.wantRunning(true);
+        if (!LinkService.hasProjection()) {
+            // Chưa có quyền chia sẻ màn hình: hiện thẳng hộp thoại hệ thống ngay từ ô nhanh (không mở giao diện app).
+            // ProjectionActivity trong suốt, cấp xong sẽ tự bật dịch vụ; từ chối thì vẫn bật dịch vụ không có hình.
+            if (launchProjection()) { pending = 1; paint(); scheduleClearPending(); return; }
+        }
         Intent i = new Intent(this, LinkService.class);
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
@@ -73,6 +78,25 @@ public class LttTileService extends TileService {
         paint();
         final LttTileService self = this;
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { if (pending != 0) { pending = 0; self.paint(); } } }, 4000);
+    }
+
+    private void scheduleClearPending() {
+        final LttTileService self = this;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { if (pending != 0) { pending = 0; self.paint(); } } }, 15000);
+    }
+
+    private boolean launchProjection() {
+        Intent i = new Intent(this, ProjectionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startActivityAndCollapse(PendingIntent.getActivity(this, 3, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            } else {
+                startActivityAndCollapse(i);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean batteryOk() {

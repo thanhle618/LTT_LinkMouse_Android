@@ -86,6 +86,7 @@ public class PadSettingsActivity extends Activity {
         section("KHÁC");
         toggle("Rung khi nhấp", null, PadSettings.HAPTIC, true);
         toggle("Tự kết nối lại khi mất mạng", null, PadSettings.RECONNECT, true);
+        toggle("Tự kết nối máy gần nhất khi mở", "Mở Chuột cảm ứng là tự nối vào máy dùng lần trước. Bấm Ngắt kết nối thì không tự nối lại ngay.", PadSettings.AUTO_OPEN, true);
 
         TextView reset = Ui.text(this, "KHÔI PHỤC MẶC ĐỊNH", 13, Ui.ERR, true);
         reset.setGravity(Gravity.CENTER);
