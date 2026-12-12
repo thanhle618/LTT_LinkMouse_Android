@@ -186,9 +186,12 @@ public final class LinkClient {
     /** Xin xem màn hình máy kia: maxWidth = chiều rộng ảnh tối đa (điểm ảnh), quality = chất lượng JPEG 20..90. */
     public void startScreen(int maxWidth, int quality) { startScreen(maxWidth, quality, true); }
 
-    public void startScreen(int maxWidth, int quality, boolean allowH264) {
+    public void startScreen(int maxWidth, int quality, boolean allowH264) { startScreen(maxWidth, quality, allowH264, 0); }
+
+    /** fps = số khung/giây tối đa xin máy kia gửi (0 = mặc định của máy kia). Máy kia đời cũ bỏ qua trường này. */
+    public void startScreen(int maxWidth, int quality, boolean allowH264, int fps) {
         if (!open) return;
-        Msg m = new Msg("SCREEN_START"); m.width = maxWidth; m.code = quality; m.text = allowH264 ? "h264" : "jpeg";
+        Msg m = new Msg("SCREEN_START"); m.width = maxWidth; m.code = quality; m.height = fps; m.text = allowH264 ? "h264" : "jpeg";
         synchronized (lock) { takeMove(); queue.add(m); lock.notifyAll(); }
     }
 
@@ -215,6 +218,14 @@ public final class LinkClient {
         if (!open || text == null || text.trim().length() == 0) return;
         Msg m = new Msg("TEXT_MSG");
         m.text = text.length() > 500 ? text.substring(0, 500) : text;
+        synchronized (lock) { queue.add(m); lock.notifyAll(); }
+    }
+
+    /** Lệnh mở ứng dụng/đường dẫn trên máy kia: "app:gói" hoặc "url:https://...". */
+    public void sendOpen(String text) {
+        if (!open || text == null || text.length() == 0 || text.length() > 1000) return;
+        Msg m = new Msg("OPEN_CMD");
+        m.text = text;
         synchronized (lock) { queue.add(m); lock.notifyAll(); }
     }
 
@@ -275,7 +286,7 @@ public final class LinkClient {
                 }
                 for (Msg m : batch) Wire.write(out, m, cipher);
                 long now = System.currentTimeMillis();
-                if (now - lastPing >= 3000) {
+                if (now - lastPing >= 1000) {
                     Msg ping = new Msg("PING"); ping.stamp = Crypto.unixMillisToTicks(now);
                     Wire.write(out, ping, cipher);
                     lastPing = now;

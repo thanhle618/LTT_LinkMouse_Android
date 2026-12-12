@@ -32,6 +32,11 @@ public final class LinkServer {
     /** Chạm hai ngón do máy điều khiển gửi: s = {x1a,y1a,x2a,y2a,x1b,y1b,x2b,y2b} trong khung w x h. */
     public interface TouchHandler { void onTouch2(int[] s, int w, int h); }
 
+    /** Lệnh mở ứng dụng/đường dẫn do máy điều khiển gửi ("app:gói" hoặc "url:https://..."). */
+    public interface CommandHandler { void onCommand(String text); }
+    private volatile CommandHandler commandHandler;
+    public void setCommandHandler(CommandHandler h) { commandHandler = h; }
+
     private volatile AudioHost audioHost;
     private volatile TouchHandler touchHandler;
     public void setAudioHost(AudioHost h) { audioHost = h; }
@@ -45,6 +50,8 @@ public final class LinkServer {
         String start(int maxWidth, int quality, boolean h264, FrameSink sink);
         String codec();
         void requestKeyFrame();
+        /** Trần số khung/giây (0 = mặc định), áp dụng cho lần start kế tiếp. */
+        void setMaxFps(int fps);
         void stop();
     }
 
@@ -229,6 +236,7 @@ public final class LinkServer {
         int maxW = m.width <= 0 ? 720 : Math.max(240, Math.min(1440, m.width));
         int q = m.code <= 0 ? 55 : Math.max(20, Math.min(90, m.code));
         boolean h264 = m.text != null && m.text.contains("h264");
+        h.setMaxFps(m.height > 0 ? Math.max(5, Math.min(60, m.height)) : 0);
         return h.start(maxW, q, h264, new FrameSink() {
             @Override public void frame(byte[] jpeg, int length, int w, int h2) throws IOException { Wire.writeFrame(out, w, h2, jpeg, length, cipher); }
             @Override public void video(byte[] data, int length, int w, int h2, int flags) throws IOException { Wire.writeVideo(out, flags, w, h2, data, length, cipher); }
@@ -295,6 +303,7 @@ public final class LinkServer {
                     break;
                 }
                 case "CLIPBOARD_TEXT": if (m.text != null && m.text.length() <= 500000) sink.onClipboard(m.text); break;
+                case "OPEN_CMD": { CommandHandler ch = commandHandler; if (ch != null && m.text != null && m.text.length() <= 1000) ch.onCommand(m.text); break; }
                 case "TEXT_MSG": if (m.text != null && m.text.length() <= 500) sink.onMessage(m.text); break;
                 case "STAT_REQ": case "APP_LIST_REQ": case "APP_RUN": case "POWER": {
                     Msg r = new Msg("CMD_RESULT");

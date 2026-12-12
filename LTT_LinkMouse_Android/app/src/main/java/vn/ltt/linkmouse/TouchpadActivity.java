@@ -74,6 +74,15 @@ public class TouchpadActivity extends Activity {
     private final Runnable menuRun = new Runnable() { public void run() { exitByHold(); } };
     private String typerPrev = "";
     private String lastIp = "", lastPin = "";
+    // Máy thứ hai (chia đôi màn hình): kết nối riêng, chạm vào nửa nào thì gửi cho máy đó; nút ▲⬤■★ luôn là của máy chính.
+    private CustomCmds customCmds;
+    private int cmdRun;
+    private boolean idle, swallowTouch;
+    private final Runnable idleRun = new Runnable() { public void run() { goIdle(); } };
+    private LinkClient client2;
+    private RemoteScreen screenView2;
+    private String ip2 = "", pin2 = "", name2 = "";
+    private boolean connecting2;
     private WifiManager.MulticastLock multicast;
 
     private final Runnable sweep = new Runnable() {
@@ -93,6 +102,7 @@ public class TouchpadActivity extends Activity {
         prefs = new Prefs(this);
         ps = new PadSettings(prefs);
         savedDevices = new SavedDevices(prefs);
+        customCmds = new CustomCmds(prefs);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -297,6 +307,12 @@ public class TouchpadActivity extends Activity {
         multicast = null;
     }
 
+    /** Xoay màn hình: chia đôi hai máy đổi giữa trên/dưới và trái/phải. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (pad != null && client2 != null) { buildPad(); applyBars(); }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (pad == null) { startFinder(); ui.removeCallbacks(sweep); ui.postDelayed(sweep, 1000); }
@@ -308,6 +324,7 @@ public class TouchpadActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (client != null) client.close();
+        if (client2 != null) client2.close();
     }
 
     // ---------- Kết nối ----------
@@ -353,8 +370,13 @@ public class TouchpadActivity extends Activity {
     private LinkClient openClient(String ip, String secret) throws IOException {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         LinkClient c = new LinkClient();
+        final LinkClient[] ref = new LinkClient[1];
+        ref[0] = c;
         c.connect(ip, prefs.port(), secret, prefs.name(), dm.widthPixels, dm.heightPixels, new LinkClient.Listener() {
-            public void onClosed(final String reason) { ui.post(new Runnable() { public void run() { onLost(reason); } }); }
+            public void onClosed(final String reason) { ui.post(new Runnable() { public void run() {
+                if (client2 != null && ref[0] == client2) dropSecond("Máy thứ hai mất kết nối: " + reason);
+                else if (ref[0] == client || client == null) onLost(reason);
+            } }); }
         });
         return c;
     }
@@ -393,6 +415,174 @@ public class TouchpadActivity extends Activity {
         }, "ltt-reconnect").start();
     }
 
+    // ---------- Nút lệnh tự tạo ----------
+
+    private void cmdItem(LinearLayout parent, final AlertDialog dialog, final int index, final CustomCmds.Entry e) {
+        TextView t = Ui.text(this, "▶ " + e.name + "   (giữ để sửa)", 15, COL_REMOTE, false);
+        t.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+        t.setBackground(Ui.pressable(this, new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)));
+        t.setOnClickListener(Ui.once(new Runnable() { public void run() { dialog.dismiss(); runCommand(e); } }));
+        t.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { dialog.dismiss(); editCmd(index); return true; } });
+        parent.addView(t);
+    }
+
+    private void runCommand(CustomCmds.Entry e) {
+        List<String> steps = CustomCmds.lines(e.steps);
+        runStep(steps, 0, ++cmdRun);
+    }
+
+    private void runStep(final List<String> steps, final int i, final int token) {
+        if (token != cmdRun || i >= steps.size() || pad == null) return;
+        LinkClient l = client;
+        String s = steps.get(i);
+        long delay = 250;
+        if (l != null) {
+            if (s.startsWith("app:") || s.startsWith("url:")) { l.sendOpen(s); delay = 1200; }
+            else if (s.startsWith("key:")) { int vk = CustomCmds.keyCode(s.substring(4)); if (vk > 0) l.tapKey(vk); }
+            else if (s.startsWith("text:")) l.text(s.substring(5));
+            else if (s.startsWith("wait:")) { try { delay = Math.max(0, Math.min(10000, Integer.parseInt(s.substring(5).trim()))); } catch (NumberFormatException ignored) { } }
+        }
+        ui.postDelayed(new Runnable() { public void run() { runStep(steps, i + 1, token); } }, delay);
+    }
+
+    /** index < 0: tạo nút mới; ngược lại sửa/xóa nút đó. */
+    private void editCmd(final int index) {
+        final List<CustomCmds.Entry> all = customCmds.list();
+        final CustomCmds.Entry cur = index >= 0 && index < all.size() ? all.get(index) : null;
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 4));
+        sv.addView(box);
+        final android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("Tên nút (vd: Mở YouTube)");
+        name.setSingleLine(true);
+        final android.widget.EditText steps = new android.widget.EditText(this);
+        steps.setHint("Mỗi dòng một bước");
+        steps.setMinLines(4);
+        steps.setGravity(android.view.Gravity.TOP);
+        steps.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (cur != null) { name.setText(cur.name); steps.setText(cur.steps); }
+        box.addView(name);
+        box.addView(steps);
+        box.addView(Ui.text(this, "Các bước (mỗi dòng một bước):\napp:com.google.android.youtube\napp:com.android.chrome\nurl:https://www.google.com\nkey:VOL_UP  (HOME, BACK, RECENTS, VOL_DOWN, VOL_MUTE, POWER, UNLOCK, LOCK, SCREENSHOT, NOTIFICATIONS, QUICK_SETTINGS, DIM, ENTER)\ntext:chữ cần gõ\nwait:1500  (đợi, mili-giây)", 12, Ui.MUTED, false));
+        AlertDialog.Builder bd = new AlertDialog.Builder(this).setTitle(cur == null ? "Nút lệnh mới" : "Sửa nút lệnh").setView(sv)
+                .setPositiveButton("Lưu", null).setNegativeButton("Hủy", null);
+        if (cur != null) bd.setNeutralButton("Xóa", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { customCmds.remove(index); } });
+        final AlertDialog dlg = bd.create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            String n = name.getText().toString().trim();
+            String st = steps.getText().toString();
+            if (n.isEmpty()) { Toast.makeText(TouchpadActivity.this, "Hãy đặt tên cho nút.", Toast.LENGTH_SHORT).show(); return; }
+            String err = CustomCmds.validate(st);
+            if (err != null) { Toast.makeText(TouchpadActivity.this, err, Toast.LENGTH_LONG).show(); return; }
+            CustomCmds.Entry e = new CustomCmds.Entry();
+            e.name = n.length() > 40 ? n.substring(0, 40) : n; e.steps = st;
+            customCmds.put(index, e);
+            dlg.dismiss();
+        } });
+    }
+
+    // ---------- Tạm dừng khi không chạm ----------
+
+    private void armIdle() {
+        ui.removeCallbacks(idleRun);
+        int s = ps.idleSeconds();
+        if (s <= 0 || pad == null || screenView == null || screenView.audioOn()) return;
+        ui.postDelayed(idleRun, s * 1000L);
+    }
+
+    private void goIdle() {
+        if (pad == null || screenView == null || idle) return;
+        if (screenView.audioOn()) { armIdle(); return; }
+        idle = true;
+        screenView.pauseStream();
+        if (screenView2 != null) screenView2.pauseStream();
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = 0.01f;
+        getWindow().setAttributes(lp);
+    }
+
+    private void wakeIdle() {
+        idle = false;
+        if (screenView != null) screenView.resumeStream();
+        if (screenView2 != null) screenView2.resumeStream();
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = ps.brightLow() ? Math.max(0.01f, ps.bright() / 100f) : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+        armIdle();
+    }
+
+    /** Khi đang tạm dừng: lần chạm đầu chỉ để đánh thức, không gửi thao tác sang máy kia. */
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (pad != null) {
+            int a = e.getActionMasked();
+            if (idle) {
+                if (a == MotionEvent.ACTION_DOWN) { swallowTouch = true; wakeIdle(); }
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) swallowTouch = false;
+                return true;
+            }
+            if (swallowTouch) { if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) swallowTouch = false; return true; }
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP) armIdle();
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    // ---------- Máy thứ hai (chia đôi) ----------
+
+    private void pickSecond() {
+        if (client == null) return;
+        final List<SavedDevices.Entry> all = new ArrayList<>();
+        for (SavedDevices.Entry e : savedDevices.list()) if (!e.ip.equals(lastIp)) all.add(e);
+        if (all.isEmpty()) { Toast.makeText(this, "Chưa có máy nào khác trong danh sách đã lưu. Hãy kết nối máy đó một lần ở màn hình đầu.", Toast.LENGTH_LONG).show(); return; }
+        String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = all.get(i).name + "  (" + all.get(i).ip + ")";
+        new AlertDialog.Builder(this).setTitle("Chọn máy thứ hai")
+                .setItems(names, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int which) { addSecond(all.get(which)); } })
+                .setNegativeButton("Hủy", null).show();
+    }
+
+    private void addSecond(final SavedDevices.Entry e) {
+        if (connecting2 || client2 != null) return;
+        connecting2 = true;
+        Toast.makeText(this, "Đang kết nối máy thứ hai...", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() { public void run() {
+            try {
+                final LinkClient c = openClient(e.ip, e.pin);
+                ui.post(new Runnable() { public void run() {
+                    connecting2 = false;
+                    if (pad == null) { c.close(); return; }
+                    if (!c.peerIsPhone()) { c.close(); Toast.makeText(TouchpadActivity.this, "Máy thứ hai phải là điện thoại.", Toast.LENGTH_LONG).show(); return; }
+                    client2 = c; ip2 = e.ip; pin2 = e.pin; name2 = e.name;
+                    buildPad(); applyBars();
+                } });
+            } catch (final IOException ex) {
+                ui.post(new Runnable() { public void run() { connecting2 = false; Toast.makeText(TouchpadActivity.this, "Không kết nối được máy thứ hai: " + ex.getMessage(), Toast.LENGTH_LONG).show(); } });
+            }
+        } }, "ltt-connect2").start();
+    }
+
+    /** Tắt máy thứ hai (reason != null: do mất kết nối). */
+    private void dropSecond(String reason) {
+        LinkClient c = client2;
+        client2 = null;
+        if (screenView2 != null) { screenView2.release(); screenView2 = null; }
+        if (c != null) c.close();
+        if (reason != null) Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
+        if (pad != null) { buildPad(); applyBars(); }
+    }
+
+    private void swapScreens() {
+        if (client2 == null) return;
+        LinkClient tc = client; client = client2; client2 = tc;
+        String ti = lastIp, tp = lastPin, tn = name2;
+        lastIp = ip2; lastPin = pin2; ip2 = ti; pin2 = tp;
+        name2 = savedDevices.existingName(ip2) == null ? ip2 : savedDevices.existingName(ip2);
+        hookTransfers(client);
+        buildPad(); applyBars();
+    }
+
     // ---------- Bàn di chuột ----------
 
     private void showPad(LinkClient c) {
@@ -418,6 +608,7 @@ public class TouchpadActivity extends Activity {
 
     private void buildPad() {
         if (padPanel != null) root.removeView(padPanel);
+        idle = false; swallowTouch = false;
         padPanel = new LinearLayout(this);
         padPanel.setOrientation(LinearLayout.VERTICAL);
         padPanel.setBackgroundColor(Color.BLACK);
@@ -428,23 +619,49 @@ public class TouchpadActivity extends Activity {
         boolean stripTop = ps.buttonPos() == 1;
         if (strip != null && stripTop) padPanel.addView(strip);
         if (screenView != null) { screenView.release(); screenView = null; }
+        if (screenView2 != null) { screenView2.release(); screenView2 = null; }
         View remoteBar = targetPhone ? remotePanel() : null;
         boolean remoteBarTop = ps.remoteBarPos() == 1;
         if (remoteBar != null && remoteBarTop) padPanel.addView(remoteBar);
         if (targetPhone && screenMode && client != null) {
             // Điều khiển điện thoại khác: xem màn hình thật và chạm trực tiếp, chiếm hết phần còn lại theo đúng tỉ lệ.
             // PadView vẫn tồn tại (không gắn vào bố cục) để giữ trạng thái chế độ.
+            final String tierIp = lastIp;
             screenView = new RemoteScreen(this, client, new RemoteScreenView.Events() {
                 public void onDenied(String reason) { buzz(); }
                 public void onFirstFrame() { }
                 public void onNotice(String text) { Toast.makeText(TouchpadActivity.this, text, text.length() < 70 ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show(); }
-            });
+            }, savedDevices.tierFor(tierIp), false);
+            screenView.setTierListener(new RemoteScreenView.TierListener() { public void onAutoTier(int t) { savedDevices.setTier(tierIp, t); } });
             screenView.setSignalBorderEnabled(ps.signalBorder());
-            padPanel.addView(screenView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            screenView.setHudEnabled(ps.hud());
+            if (client2 != null && client2.isOpen()) {
+                // Chia đôi: dọc thì trên/dưới, ngang thì trái/phải. Máy phụ ghim 720 cho nhẹ.
+                boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                LinearLayout screens = new LinearLayout(this);
+                screens.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+                screenView2 = new RemoteScreen(this, client2, new RemoteScreenView.Events() {
+                    public void onDenied(String reason) { buzz(); }
+                    public void onFirstFrame() { }
+                    public void onNotice(String text) { Toast.makeText(TouchpadActivity.this, "Máy 2: " + text, Toast.LENGTH_SHORT).show(); }
+                }, 1, true);
+                screenView2.setSignalBorderEnabled(ps.signalBorder());
+                screenView2.setHudEnabled(ps.hud());
+                int gap = Ui.dp(this, 2);
+                LinearLayout.LayoutParams p1 = land ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                LinearLayout.LayoutParams p2 = land ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                View divider = new View(this);
+                divider.setBackgroundColor(COL_DIVIDER);
+                screens.addView(screenView, p1);
+                screens.addView(divider, land ? new LinearLayout.LayoutParams(gap, LinearLayout.LayoutParams.MATCH_PARENT) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gap));
+                screens.addView(screenView2, p2);
+                padPanel.addView(screens, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+            } else padPanel.addView(screenView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         } else padPanel.addView(pad, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         if (remoteBar != null && !remoteBarTop) padPanel.addView(remoteBar);
         if (strip != null && !stripTop) padPanel.addView(strip);
         root.addView(padPanel, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        armIdle();
     }
 
     private View buttonStrip() {
@@ -545,18 +762,36 @@ public class TouchpadActivity extends Activity {
         scroll.addView(content);
         final AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll).create();
 
-        // 6 nút đầu: điều khiển máy kia.
+        // 7 nút đầu: điều khiển máy kia.
         menuItem(content, dialog, COL_REMOTE, "Tắt tiếng máy kia", keyAction(KeyMap.VOL_MUTE));
         menuItem(content, dialog, COL_REMOTE, "Thông báo", keyAction(KeyMap.NOTIFICATIONS));
         menuItem(content, dialog, COL_REMOTE, "Cài đặt nhanh", keyAction(KeyMap.QUICK_SETTINGS));
         menuItem(content, dialog, COL_REMOTE, "Nút nguồn (tắt/bật màn hình)", keyAction(KeyMap.POWER_TOGGLE));
         menuItem(content, dialog, COL_REMOTE, "Mở khóa (vuốt lên)", keyAction(KeyMap.UNLOCK));
+        menuItem(content, dialog, COL_REMOTE, "Tối/sáng màn hình máy kia (tiết kiệm pin)", keyAction(KeyMap.DIM_TOGGLE));
         menuItem(content, dialog, COL_REMOTE, "Menu nguồn (tắt máy, khởi động lại)", keyAction(KeyMap.POWER_MENU));
+        if (targetPhone) {
+            List<CustomCmds.Entry> cmds = customCmds.list();
+            for (int i = 0; i < cmds.size(); i++) cmdItem(content, dialog, i, cmds.get(i));
+            menuItem(content, dialog, COL_REMOTE, "+ Thêm nút lệnh…", new Runnable() { public void run() { editCmd(-1); } });
+        }
 
         content.addView(menuDivider());
 
         // Các mục còn lại: máy này.
         menuItem(content, dialog, COL_LOCAL, screenMode ? "Chuyển sang bàn di chuột" : "Xem màn hình máy kia", new Runnable() { public void run() { screenMode = !screenMode; buildPad(); applyBars(); } });
+        if (screenMode && targetPhone) {
+            if (client2 == null) menuItem(content, dialog, COL_LOCAL, "Xem thêm máy thứ hai (chia đôi màn hình)", new Runnable() { public void run() { pickSecond(); } });
+            else {
+                menuItem(content, dialog, COL_LOCAL, "Đổi máy chính ↔ máy phụ (nút ▲⬤■★ theo máy chính)", new Runnable() { public void run() { swapScreens(); } });
+                menuItem(content, dialog, COL_LOCAL, "Tắt máy thứ hai (" + name2 + ")", new Runnable() { public void run() { dropSecond(null); } });
+            }
+        }
+        menuItem(content, dialog, COL_LOCAL, ps.hud() ? "Độ trễ/băng thông trên màn hình: đang bật" : "Độ trễ/băng thông trên màn hình: đang tắt", new Runnable() { public void run() {
+            boolean on = !ps.hud();
+            prefs.setBool(PadSettings.HUD, on);
+            if (screenView != null) screenView.setHudEnabled(on);
+            if (screenView2 != null) screenView2.setHudEnabled(on); } });
         menuItem(content, dialog, COL_LOCAL, "Chụp màn hình máy kia (lưu vào máy này)", new Runnable() { public void run() { saveRemoteShot(); } });
         menuItem(content, dialog, COL_LOCAL, typerOpen ? "Gõ chữ: đang mở (bấm để đóng)" : "Gõ chữ", new Runnable() { public void run() { typerOpen = !typerOpen; buildPad(); applyBars(); } });
         menuItem(content, dialog, COL_LOCAL, "Gửi tin (hiện ở thông báo máy kia)", new Runnable() { public void run() { promptSendMessage(); } });
@@ -736,14 +971,22 @@ public class TouchpadActivity extends Activity {
         if (req == REQ_SCAN) {
             if (res == RESULT_OK && data != null && pad == null) {
                 // Quét được mã ghép máy: điền sẵn rồi kết nối luôn.
-                String ip = data.getStringExtra("ip");
+                final String ip = data.getStringExtra("ip");
                 if (ip == null || ip.isEmpty()) return;
-                prefs.port(data.getIntExtra("port", prefs.port()));
-                String nm = data.getStringExtra("name");
-                if (nm != null && !nm.isEmpty() && savedDevices.existingName(ip) == null) savedDevices.upsert(nm, ip, data.getStringExtra("pin"));
-                host.setText(ip);
-                pin.setText(data.getStringExtra("pin") == null ? "" : data.getStringExtra("pin"));
-                startConnect();
+                final int qport = data.getIntExtra("port", prefs.port());
+                final String nm = data.getStringExtra("name");
+                final String qpin = data.getStringExtra("pin") == null ? "" : data.getStringExtra("pin");
+                // Hỏi lại trước khi nối: một mã QR lạ không được tự nối và tự gửi clipboard cho máy lạ.
+                new AlertDialog.Builder(this).setTitle("Kết nối máy này?")
+                        .setMessage((nm == null || nm.isEmpty() ? ip : nm) + "\n" + ip + ":" + qport)
+                        .setPositiveButton("Kết nối", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
+                            prefs.port(qport);
+                            if (nm != null && !nm.isEmpty() && savedDevices.existingName(ip) == null) savedDevices.upsert(nm, ip, qpin);
+                            host.setText(ip);
+                            pin.setText(qpin);
+                            startConnect();
+                        } })
+                        .setNegativeButton("Hủy", null).show();
             }
             return;
         }
@@ -929,6 +1172,9 @@ public class TouchpadActivity extends Activity {
         LinkClient c = client;
         client = null;
         if (c != null) c.close();
+        if (screenView2 != null) { screenView2.release(); screenView2 = null; }
+        if (client2 != null) { client2.close(); client2 = null; }
+        cmdRun++; idle = false; swallowTouch = false; ui.removeCallbacks(idleRun);
         gestures = null;
         if (padPanel != null) { root.removeView(padPanel); padPanel = null; }
         pad = null;

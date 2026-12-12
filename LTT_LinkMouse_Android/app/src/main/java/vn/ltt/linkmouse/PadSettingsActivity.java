@@ -82,8 +82,10 @@ public class PadSettingsActivity extends Activity {
         choice("Vị trí 3", null, PadSettings.REMOTE_SLOT2, 2, icons);
         choice("Vị trí 4 (phải/dưới)", null, PadSettings.REMOTE_SLOT3, 3, icons);
         toggle("Viền màu theo tín hiệu mạng", "Khung 1px quanh phần hiển thị: đỏ = mạng yếu, xanh lá = mạng tốt.", PadSettings.SIGNAL_BORDER, true);
+        toggle("Hiện độ trễ và băng thông", "Dòng chữ nhỏ ở góc trên trái: ms, khung/giây, Mb/s. Đỏ/cam = mạng yếu, nên hạ chất lượng.", PadSettings.HUD, true);
 
         section("KHÁC");
+        choice("Tạm dừng hình khi không chạm", "Dừng nhận hình và hạ sáng máy này để tiết kiệm pin và mạng; chạm một lần để tiếp tục. Không áp dụng khi đang bật Giao tiếp. Khi chỉ ngồi xem video mà không chạm thì nên để Tắt.", PadSettings.IDLE, 0, "Tắt", "30 giây", "1 phút", "2 phút", "5 phút");
         toggle("Rung khi nhấp", null, PadSettings.HAPTIC, true);
         toggle("Tự kết nối lại khi mất mạng", null, PadSettings.RECONNECT, true);
         toggle("Tự kết nối máy gần nhất khi mở", "Mở Chuột cảm ứng là tự nối vào máy dùng lần trước. Bấm Ngắt kết nối thì không tự nối lại ngay.", PadSettings.AUTO_OPEN, true);

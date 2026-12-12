@@ -7,7 +7,7 @@ final class PadSettings {
             CONFIRM_EXIT = "pad_confirm_exit", ACCEL = "pad_accel", TAP_CLICK = "pad_tap_click", TAP_DRAG = "pad_tap_drag", TWO_SCROLL = "pad_two_scroll",
             EDGE_SCROLL = "pad_edge_scroll", SCROLL_SPEED = "pad_scroll_speed", SHOW_BTN = "pad_show_btn", BTN_SIZE = "pad_btn_size", BTN_POS = "pad_btn_pos",
             SWAP = "pad_swap", MID_BTN = "pad_mid_btn", TWO_TAP = "pad_two_tap", HAPTIC = "pad_haptic", RECONNECT = "pad_reconnect", AUTO_OPEN = "pad_auto_open", TOP_BAR = "pad_top_bar",
-            REMOTE_BAR_POS = "pad_remote_bar_pos", REMOTE_BAR_SIZE = "pad_remote_bar_size", SIGNAL_BORDER = "pad_signal_border",
+            REMOTE_BAR_POS = "pad_remote_bar_pos", REMOTE_BAR_SIZE = "pad_remote_bar_size", SIGNAL_BORDER = "pad_signal_border", HUD = "pad_hud", IDLE = "pad_idle",
             REMOTE_SLOT0 = "pad_remote_slot0", REMOTE_SLOT1 = "pad_remote_slot1", REMOTE_SLOT2 = "pad_remote_slot2", REMOTE_SLOT3 = "pad_remote_slot3";
 
     private final Prefs p;
@@ -50,6 +50,12 @@ final class PadSettings {
     int remoteBarSize() { return p.num(REMOTE_BAR_SIZE, 1); }
     /** Viền 1px quanh Phần hiển thị đổi màu theo mức tín hiệu mạng. */
     boolean signalBorder() { return p.bool(SIGNAL_BORDER, true); }
+
+    /** Dòng chữ độ trễ/fps/băng thông trên màn hình máy kia. */
+    /** Số giây không chạm thì tạm dừng hình và hạ sáng máy này; 0 = tắt. */
+    int idleSeconds() { int[] t = {0, 30, 60, 120, 300}; return t[Math.max(0, Math.min(4, p.num(IDLE, 0)))]; }
+
+    boolean hud() { return p.bool(HUD, true); }
 
     private static final String[] SLOT_KEY = {REMOTE_SLOT0, REMOTE_SLOT1, REMOTE_SLOT2, REMOTE_SLOT3};
 

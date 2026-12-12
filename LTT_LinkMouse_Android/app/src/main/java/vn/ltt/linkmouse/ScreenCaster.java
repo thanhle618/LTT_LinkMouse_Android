@@ -133,7 +133,9 @@ final class ScreenCaster implements LinkServer.ScreenHost {
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         long bits = (long) (capW * (double) capH * (quality / 90.0) * 3);
         f.setInteger(MediaFormat.KEY_BIT_RATE, (int) Math.max(500000, Math.min(12000000, bits)));
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+        int cap = fpsCap;
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, cap > 0 ? cap : 30);
+        if (cap > 0 && Build.VERSION.SDK_INT >= 29) f.setFloat("max-fps-to-encoder", cap); // trần khung/giây cho đầu vào Surface (tùy máy có hỗ trợ)
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500000L); // màn hình đứng yên vẫn có khung để máy kia không "đơ"
         f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
@@ -183,6 +185,10 @@ final class ScreenCaster implements LinkServer.ScreenHost {
         if ("h264".equals(codec)) requestKeyFrame();
         return null;
     }
+
+    private volatile int fpsCap;
+
+    @Override public void setMaxFps(int fps) { fpsCap = fps; }
 
     @Override public void stop() { stopStreaming(); }
 
@@ -276,7 +282,8 @@ final class ScreenCaster implements LinkServer.ScreenHost {
                     continue;
                 }
                 try {
-                    if (now - lastSent < 60) { Thread.sleep(60 - (now - lastSent)); }
+                    long gap = fpsCap > 0 ? Math.max(60L, 1000L / fpsCap) : 60L;
+                    if (now - lastSent < gap) { Thread.sleep(gap - (now - lastSent)); }
                     encode(img, out);
                     lastSent = System.currentTimeMillis();
                 } finally { img.close(); }

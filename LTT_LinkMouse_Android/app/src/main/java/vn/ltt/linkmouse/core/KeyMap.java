@@ -8,7 +8,7 @@ public final class KeyMap {
     /** Phím riêng của Android (nằm trong vùng mã Windows không dùng) để máy điều khiển gọi chức năng hệ thống. */
     public static final int VOL_MUTE = 0xAD, VOL_DOWN = 0xAE, VOL_UP = 0xAF,
             RECENTS = 0xE9, NOTIFICATIONS = 0xEA, QUICK_SETTINGS = 0xEB, POWER_MENU = 0xEC, LOCK_SCREEN = 0xED, SCREENSHOT = 0xEE,
-            POWER_TOGGLE = 0xEF, UNLOCK = 0xF0;
+            POWER_TOGGLE = 0xEF, UNLOCK = 0xF0, DIM_TOGGLE = 0xF1;
 
     private KeyMap() { }
 

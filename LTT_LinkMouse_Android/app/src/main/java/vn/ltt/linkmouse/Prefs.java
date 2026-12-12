@@ -32,6 +32,10 @@ final class Prefs {
     String savedDevicesJson() { return sp.getString("savedDevices", "[]"); }
     void savedDevicesJson(String v) { sp.edit().putString("savedDevices", v).apply(); }
 
+    /** Nút lệnh tự tạo (menu ★), dạng JSON — xem CustomCmds. */
+    String customCmdsJson() { return sp.getString("customCmds", "[]"); }
+    void customCmdsJson(String v) { sp.edit().putString("customCmds", v).apply(); }
+
     int padSensitivity() { return sp.getInt("padSens", 15); }
     void padSensitivity(int v) { sp.edit().putInt("padSens", v).apply(); }
 

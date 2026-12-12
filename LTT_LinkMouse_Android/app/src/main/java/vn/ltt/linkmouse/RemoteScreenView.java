@@ -64,10 +64,28 @@ final class RemoteScreenView extends View {
 
     private final Runnable flushDown = new Runnable() { public void run() { flushDown(); } };
 
-    RemoteScreenView(Context c, LinkClient client, Events events, MediaOut media) {
+    interface TierListener { void onAutoTier(int tier); }
+    private TierListener tierListener;
+    void setTierListener(TierListener l) { tierListener = l; }
+
+    private int fps; // 0 = mặc định của máy kia (30); 15 khi mạng giật
+    private volatile boolean paused;
+
+    /** Tạm dừng nhận hình (máy kia ngừng chụp/mã hóa). */
+    void pause() { paused = true; LinkClient c = client; if (c != null) c.stopScreen(); }
+
+    /** Nhận hình lại, máy kia gửi ngay khung chính mới. */
+    void resume() { paused = false; LinkClient c = client; if (c != null) c.startScreen(maxWidth, quality, allowH264, fps); }
+
+    RemoteScreenView(Context c, LinkClient client, Events events, MediaOut media, int startTier, boolean pin) {
         super(c);
         this.events = events;
         this.media = media;
+        if (startTier >= 0) {
+            tier = Math.min(startTier, pin ? TIER_W.length - 1 : MAX_AUTO_TIER);
+            maxWidth = TIER_W[tier]; quality = TIER_Q[tier];
+            if (pin) { pinned = true; pinnedTier = tier; }
+        }
         slop = Ui.dp(c, 8);
         text.setColor(Color.rgb(150, 160, 175));
         text.setTextAlign(Paint.Align.CENTER);
@@ -87,9 +105,9 @@ final class RemoteScreenView extends View {
         client = c;
         gotFrame = false;
         c.setScreenListener(new LinkClient.ScreenListener() {
-            @Override public void onFrame(byte[] jpeg, int w, int h) { jpegCount++; pending.set(jpeg); synchronized (decodeLock) { decodeLock.notifyAll(); } }
+            @Override public void onFrame(byte[] jpeg, int w, int h) { jpegCount++; byteCount += jpeg.length; pending.set(jpeg); synchronized (decodeLock) { decodeLock.notifyAll(); } }
             @Override public void onVideo(byte[] d, int w, int h, int flags) {
-                videoMode = true; videoCount++;
+                videoMode = true; videoCount++; byteCount += d.length;
                 boolean changed = fw != w || fh != h;
                 fw = w; fh = h;
                 media.video(d, w, h, flags);
@@ -105,7 +123,7 @@ final class RemoteScreenView extends View {
             }
             @Override public void onStarted(String codec) { videoMode = "h264".equals(codec); media.codec(codec); }
         });
-        c.startScreen(maxWidth, quality, allowH264);
+        c.startScreen(maxWidth, quality, allowH264, fps);
         if (audioOn) c.startAudio();
     }
 
@@ -133,14 +151,14 @@ final class RemoteScreenView extends View {
         maxWidth = TIER_W[tier]; quality = TIER_Q[tier]; allowH264 = h264;
         weakStreak = 0; goodStreak = 0;
         LinkClient c = client;
-        if (c != null) c.startScreen(maxWidth, quality, allowH264);
+        if (c != null) c.startScreen(maxWidth, quality, allowH264, fps);
     }
 
     /** Giữ cho các lời gọi cũ (tương thích): đặt thẳng độ phân giải/chất lượng mà không đổi cờ ghim. */
     void setQuality(int maxW, int q) {
         maxWidth = maxW; quality = q;
         LinkClient c = client;
-        if (c != null) c.startScreen(maxW, q, allowH264);
+        if (c != null) c.startScreen(maxW, q, allowH264, fps);
     }
 
     /** Mức tín hiệu 1 (yếu nhất, đỏ) .. 5 (tốt nhất), ước lượng từ độ trễ khứ hồi PING/PONG gần nhất. -1 nếu chưa đo được. */
@@ -157,23 +175,38 @@ final class RemoteScreenView extends View {
 
     /** Gọi mỗi ~3 giây: tự giảm bậc khi mạng yếu liên tục, tự tăng lại (tối đa tới mức đã ghim, hoặc 1080 nếu để tự động) khi mạng tốt liên tục. */
     private void checkNetwork() {
+        if (paused) return;
         if (!videoMode) return; // chế độ ảnh JPEG tự co chất lượng riêng theo kích thước gói, không cần bậc này
         int lvl = signalLevel();
         if (lvl < 0) return;
         if (lvl <= 2) {
             goodStreak = 0;
             weakStreak++;
-            if (weakStreak >= 2 && tier > 0) {
+            if (weakStreak >= 2) {
                 weakStreak = 0;
-                int newTier = tier - 1;
-                applyTierKeepPin(newTier);
-                notice("Mạng yếu, tạm giảm xuống " + tierName(newTier) + " cho mượt.");
+                if (fps == 0 || fps > 15) {
+                    // Bước nhẹ trước: giảm số khung/giây, giữ nguyên độ nét.
+                    fps = 15;
+                    LinkClient c = client;
+                    if (c != null) c.startScreen(maxWidth, quality, allowH264, fps);
+                    notice("Mạng giật, tạm giảm còn 15 khung/giây.");
+                } else if (tier > 0) {
+                    int newTier = tier - 1;
+                    applyTierKeepPin(newTier);
+                    notice("Mạng yếu, tạm giảm xuống " + tierName(newTier) + " cho mượt.");
+                }
             }
         } else if (lvl >= 4) {
             weakStreak = 0;
             goodStreak++;
             int ceiling = pinned ? pinnedTier : MAX_AUTO_TIER; // đã ghim 1440 thì mạng tốt trở lại sẽ hồi về đúng mức đã chọn; để tự động thì trần vẫn là 1080
-            if (goodStreak >= 4 && tier < ceiling) {
+            if (goodStreak >= 4 && fps != 0) {
+                goodStreak = 0;
+                fps = 0;
+                LinkClient c = client;
+                if (c != null) c.startScreen(maxWidth, quality, allowH264, fps);
+                notice("Mạng ổn định, trả lại 30 khung/giây.");
+            } else if (goodStreak >= 4 && tier < ceiling) {
                 goodStreak = 0;
                 int newTier = tier + 1;
                 applyTierKeepPin(newTier);
@@ -185,9 +218,11 @@ final class RemoteScreenView extends View {
     /** Như applyTier nhưng giữ nguyên cờ pinned/pinnedTier (dùng cho bước tự nhảy, không phải người dùng chọn tay). */
     private void applyTierKeepPin(int tierIndex) {
         tier = Math.max(0, Math.min(TIER_W.length - 1, tierIndex));
+        TierListener tl = tierListener;
+        if (tl != null && !pinned) tl.onAutoTier(tier);
         maxWidth = TIER_W[tier]; quality = TIER_Q[tier];
         LinkClient c = client;
-        if (c != null) c.startScreen(maxWidth, quality, allowH264);
+        if (c != null) c.startScreen(maxWidth, quality, allowH264, fps);
     }
 
     private static String tierName(int t) { return t == 0 ? "480" : t == 1 ? "720" : t == 2 ? "1080" : "1440"; }
@@ -201,7 +236,7 @@ final class RemoteScreenView extends View {
     void fallbackToJpeg(final String notice) {
         allowH264 = false; videoMode = false;
         LinkClient c = client;
-        if (c != null) c.startScreen(maxWidth, quality, false);
+        if (c != null) c.startScreen(maxWidth, quality, false, fps);
         ui.post(new Runnable() { public void run() { if (events != null) events.onNotice(notice); } });
     }
 
@@ -212,6 +247,12 @@ final class RemoteScreenView extends View {
     void requestKey() { LinkClient c = client; if (c != null) c.requestKeyFrame(); }
 
     private volatile int jpegCount, videoCount;
+    private volatile long byteCount;
+
+    long frames() { return (long) videoCount + jpegCount; }
+    long bytes() { return byteCount; }
+    int rtt() { LinkClient c = client; return c == null ? -1 : c.rttMs(); }
+    String tierLabel() { return tierName(tier) + (videoMode ? "" : " ảnh"); }
 
     /** Ảnh JPEG hiện tại (chế độ ảnh), null nếu đang ở chế độ video. */
     Bitmap currentBitmap() { return bmp; }

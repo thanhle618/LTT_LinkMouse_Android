@@ -214,6 +214,9 @@ public class LinkService extends Service {
             server.setTouchHandler(new LinkServer.TouchHandler() {
                 public void onTouch2(int[] s, int w, int h) { PhoneInputService p = PhoneInputService.instance; if (p != null) p.onTouch2(s, w, h); }
             });
+            server.setCommandHandler(new LinkServer.CommandHandler() {
+                public void onCommand(String text) { PhoneInputService.open(text); }
+            });
             if (caster != null && caster.hasProjection()) server.setScreenHost(caster);
             server.start();
             instance = this;

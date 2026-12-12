@@ -45,7 +45,7 @@ public class PhoneInputService extends AccessibilityService implements InputSink
     @Override public boolean onUnbind(android.content.Intent intent) {
         keepAwake(false);
         instance = null;
-        main.post(new Runnable() { public void run() { hideOverlay(); } });
+        main.post(new Runnable() { public void run() { hideOverlay(); setDim(false); } });
         return super.onUnbind(intent);
     }
 
@@ -76,6 +76,32 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         } });
     }
 
+    /** Mở ứng dụng/đường dẫn theo lệnh từ máy điều khiển (chỉ nhận "app:" và "url:" http/https). */
+    static void open(final String text) {
+        final PhoneInputService s = instance;
+        if (s == null || text == null) return;
+        s.main.post(new Runnable() { public void run() { s.doOpen(text); } });
+    }
+
+    private void doOpen(String text) {
+        try {
+            android.content.Intent i = null;
+            if (text.startsWith("app:")) {
+                String pkg = text.substring(4).trim();
+                if (pkg.isEmpty() || pkg.length() > 200) return;
+                i = getPackageManager().getLaunchIntentForPackage(pkg);
+            } else if (text.startsWith("url:")) {
+                android.net.Uri u = android.net.Uri.parse(text.substring(4).trim());
+                String sc = u.getScheme();
+                if (sc == null || !(sc.equalsIgnoreCase("http") || sc.equalsIgnoreCase("https"))) return;
+                i = new android.content.Intent(android.content.Intent.ACTION_VIEW, u);
+            }
+            if (i == null) return;
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (RuntimeException ignored) { }
+    }
+
     private void showOverlay() {
         if (overlay != null || wm == null || LinkService.streaming) return;
         try {
@@ -92,6 +118,32 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         }
     }
 
+    private android.view.View dimView;
+
+    /** Tối màn hình thật: lớp trong suốt không chạm được, ép độ sáng về mức thấp nhất. Không che hình đang chia sẻ cho máy điều khiển. */
+    private void setDim(boolean on) {
+        if (wm == null) return;
+        if (!on) {
+            if (dimView != null) { try { wm.removeView(dimView); } catch (RuntimeException ignored) { } dimView = null; }
+            return;
+        }
+        if (dimView != null) return;
+        try {
+            android.view.View v = new android.view.View(this);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF;
+            wm.addView(v, lp);
+            dimView = v;
+        } catch (RuntimeException e) {
+            dimView = null;
+        }
+    }
+
     private void hideOverlay() {
         if (overlay == null || wm == null) return;
         try { wm.removeView(overlay); } catch (RuntimeException ignored) { }
@@ -105,7 +157,7 @@ public class PhoneInputService extends AccessibilityService implements InputSink
     }
 
     @Override public void onDisconnected() {
-        main.post(new Runnable() { public void run() { liveAbort(); hideOverlay(); held.clear(); pendingScroll = null; } });
+        main.post(new Runnable() { public void run() { liveAbort(); hideOverlay(); setDim(false); held.clear(); pendingScroll = null; } });
     }
 
     @Override public void onReset() {
@@ -391,6 +443,7 @@ public class PhoneInputService extends AccessibilityService implements InputSink
             case KeyMap.POWER_MENU: performGlobalAction(GLOBAL_ACTION_POWER_DIALOG); return true;
             case KeyMap.POWER_TOGGLE: powerToggle(); return true;
             case KeyMap.UNLOCK: unlockSwipe(); return true;
+            case KeyMap.DIM_TOGGLE: setDim(dimView == null); return true;
             case KeyMap.LOCK_SCREEN: if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); return true;
             case KeyMap.SCREENSHOT: if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT); return true;
             case KeyMap.VOL_UP: case KeyMap.VOL_DOWN: case KeyMap.VOL_MUTE: {

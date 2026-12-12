@@ -34,9 +34,26 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
     private boolean jpegOnly;
     private volatile boolean shownFrame;
     private boolean signalBorderOn;
+    private boolean hudOn;
+    private final Paint hudText = new Paint(Paint.ANTI_ALIAS_FLAG), hudBg = new Paint();
+    private long hudFrames, hudBytes, hudT;
+    private int hudFps;
+    private float hudMbps;
+    private final Runnable hudTick = new Runnable() { public void run() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        long f = overlay.frames(), by = overlay.bytes();
+        if (hudT > 0 && now > hudT) {
+            float s = (now - hudT) / 1000f;
+            hudFps = Math.round((f - hudFrames) / s);
+            hudMbps = (by - hudBytes) * 8f / 1000000f / s;
+        }
+        hudFrames = f; hudBytes = by; hudT = now;
+        invalidate();
+        if (hudOn) ui.postDelayed(this, 1000);
+    } };
     private final Runnable signalTick = new Runnable() { public void run() { invalidate(); ui.postDelayed(this, 1500); } };
 
-    RemoteScreen(Context c, LinkClient client, RemoteScreenView.Events events) {
+    RemoteScreen(Context c, LinkClient client, RemoteScreenView.Events events, int startTier, boolean pin) {
         super(c);
         setWillNotDraw(false);
         signalPaint.setStyle(Paint.Style.STROKE);
@@ -55,7 +72,7 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
             @Override public void onSurfaceTextureUpdated(SurfaceTexture st) { }
         });
         addView(tv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay = new RemoteScreenView(c, client, events, this);
+        overlay = new RemoteScreenView(c, client, events, this, startTier, pin);
         addView(overlay, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -72,8 +89,38 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
         if (on) ui.post(signalTick); else invalidate();
     }
 
+    /** Bật/tắt dòng chữ nhỏ: độ trễ (ms), số khung/giây, băng thông và mức chất lượng, góc trên trái phần hiển thị. */
+    void setHudEnabled(boolean on) {
+        if (hudOn == on) return;
+        hudOn = on;
+        ui.removeCallbacks(hudTick);
+        hudT = 0;
+        if (on) ui.post(hudTick); else invalidate();
+    }
+
+    private void drawHud(Canvas canvas) {
+        float d = getResources().getDisplayMetrics().density;
+        int rtt = overlay.rtt();
+        int lvl = overlay.signalLevel();
+        StringBuilder sb = new StringBuilder();
+        sb.append(rtt < 0 ? "-- ms" : rtt + " ms").append(" · ").append(hudFps).append(" fps · ")
+                .append(String.format(java.util.Locale.US, "%.1f", hudMbps)).append(" Mb/s · ").append(overlay.tierLabel());
+        if (lvl >= 1 && lvl <= 2) sb.append(" · mạng yếu, nên hạ chất lượng");
+        else if (lvl == 3) sb.append(" · mạng trung bình");
+        hudText.setTextSize(11 * d);
+        hudText.setColor(lvl >= 1 && lvl <= 5 ? SIGNAL_COLOR[lvl] : Color.LTGRAY);
+        hudBg.setColor(Color.argb(150, 0, 0, 0));
+        RectF r = overlay.contentRect();
+        String s = sb.toString();
+        float x = r.left + 4 * d, y = r.top + 4 * d;
+        float w = hudText.measureText(s) + 8 * d, h = 11 * d + 8 * d;
+        canvas.drawRect(x, y, x + w, y + h, hudBg);
+        canvas.drawText(s, x + 4 * d, y + 4 * d + 10 * d, hudText);
+    }
+
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
+        if (hudOn && overlay.frameW() > 0) drawHud(canvas);
         if (!signalBorderOn) return;
         int lvl = overlay.signalLevel();
         if (lvl < 1 || lvl > 5) return;
@@ -189,6 +236,9 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
     // ---- Điều khiển từ Activity ----
 
     void attach(LinkClient c) { overlay.attach(c); }
+    void pauseStream() { overlay.pause(); }
+    void resumeStream() { overlay.resume(); }
+    void setTierListener(RemoteScreenView.TierListener l) { overlay.setTierListener(l); }
     void setQuality(int maxW, int q) { overlay.setQuality(maxW, q); }
     void choosePreset(int tier, boolean h264) { overlay.choosePreset(tier, h264); }
     void chooseMode(boolean h264) { overlay.chooseMode(h264); }
@@ -237,6 +287,7 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
 
     void release() {
         ui.removeCallbacks(signalTick);
+        ui.removeCallbacks(hudTick);
         overlay.release();
         VideoDecoder d = decoder; decoder = null;
         if (d != null) d.release();
