@@ -38,6 +38,18 @@ public final class PointerLogic {
     public void setLive(boolean on) { live = on; }
     public boolean liveDragging() { return liveActive; }
 
+    /**
+     * Gọi khi nút trái đã giữ yên một lúc: bắt đầu nét chạm trực tiếp ngay tại điểm nhấn (chưa di chuyển), để ứng dụng thấy ngón
+     * "đè" đủ lâu và tự nhận nhấn giữ (nhấc biểu tượng, sắp xếp lại...), rồi các lần rê sau đó kéo vật đi theo. Trả về null nếu không áp dụng.
+     */
+    public Cmd holdBegin() {
+        if (!live || !leftDown || liveActive || path.isEmpty()) return null;
+        int[] s0 = path.get(0);
+        if (Math.abs(cx - s0[0]) >= SLOP || Math.abs(cy - s0[1]) >= SLOP) return null;
+        liveActive = true;
+        return new Cmd(Kind.DRAG_BEGIN, new int[]{s0[0]}, new int[]{s0[1]}, 0);
+    }
+
     public void reset() { leftDown = false; liveActive = false; path.clear(); }
 
     private int clampX(int v) { return Math.max(0, Math.min(screenW - 1, v)); }

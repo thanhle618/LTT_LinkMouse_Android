@@ -415,6 +415,45 @@ public class TouchpadActivity extends Activity {
         }, "ltt-reconnect").start();
     }
 
+    // ---------- Kéo thả tệp/chữ từ ứng dụng khác (chế độ nhiều cửa sổ) vào nửa màn hình ----------
+
+    /** Thả tệp (hoặc chữ) lên màn hình nào thì gửi cho máy ở màn hình đó. */
+    private void hookDrop(final RemoteScreen v, final boolean second) {
+        v.setOnDragListener(new View.OnDragListener() {
+            public boolean onDrag(View view, android.view.DragEvent e) {
+                switch (e.getAction()) {
+                    case android.view.DragEvent.ACTION_DRAG_STARTED: return e.getClipDescription() != null;
+                    case android.view.DragEvent.ACTION_DRAG_ENTERED: v.setDropHighlight(true); return true;
+                    case android.view.DragEvent.ACTION_DRAG_EXITED: case android.view.DragEvent.ACTION_DRAG_ENDED: v.setDropHighlight(false); return true;
+                    case android.view.DragEvent.ACTION_DROP: {
+                        v.setDropHighlight(false);
+                        LinkClient target = second ? client2 : client;
+                        Transfers.Sender s = senderFor(target);
+                        android.content.ClipData cd = e.getClipData();
+                        if (s == null || cd == null) { Toast.makeText(TouchpadActivity.this, "Chưa kết nối máy này.", Toast.LENGTH_SHORT).show(); return false; }
+                        List<android.net.Uri> uris = new ArrayList<>();
+                        StringBuilder text = new StringBuilder();
+                        for (int k = 0; k < cd.getItemCount(); k++) {
+                            android.content.ClipData.Item it = cd.getItemAt(k);
+                            if (it.getUri() != null) uris.add(it.getUri());
+                            else if (it.getText() != null) text.append(it.getText());
+                        }
+                        if (!uris.isEmpty()) {
+                            try { dropPerm = requestDragAndDropPermissions(e); } catch (RuntimeException ignored) { dropPerm = null; }
+                            Transfers.sendUrisAsync(TouchpadActivity.this, s, uris, new Runnable() { public void run() {
+                                if (dropPerm != null) { try { dropPerm.release(); } catch (RuntimeException ignored) { } dropPerm = null; }
+                            } });
+                            return true;
+                        }
+                        if (text.length() > 0) { Transfers.sendClipboardAsync(TouchpadActivity.this, s, text.toString()); return true; }
+                        return false;
+                    }
+                    default: return true;
+                }
+            }
+        });
+    }
+
     // ---------- Nút lệnh tự tạo ----------
 
     private void cmdItem(LinearLayout parent, final AlertDialog dialog, final int index, final CustomCmds.Entry e) {
@@ -635,6 +674,7 @@ public class TouchpadActivity extends Activity {
             screenView.setTierListener(new RemoteScreenView.TierListener() { public void onAutoTier(int t) { savedDevices.setTier(tierIp, t); } });
             screenView.setSignalBorderEnabled(ps.signalBorder());
             screenView.setHudEnabled(ps.hud());
+            hookDrop(screenView, false);
             if (client2 != null && client2.isOpen()) {
                 // Chia đôi: dọc thì trên/dưới, ngang thì trái/phải. Máy phụ ghim 720 cho nhẹ.
                 boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
@@ -647,6 +687,7 @@ public class TouchpadActivity extends Activity {
                 }, 1, true);
                 screenView2.setSignalBorderEnabled(ps.signalBorder());
                 screenView2.setHudEnabled(ps.hud());
+                hookDrop(screenView2, true);
                 int gap = Ui.dp(this, 2);
                 LinearLayout.LayoutParams p1 = land ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
                 LinearLayout.LayoutParams p2 = land ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f) : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -943,8 +984,9 @@ public class TouchpadActivity extends Activity {
         });
     }
 
-    private Transfers.Sender clientSender() {
-        final LinkClient c = client;
+    private Transfers.Sender clientSender() { return senderFor(client); }
+
+    private Transfers.Sender senderFor(final LinkClient c) {
         if (c == null || !c.isOpen()) return null;
         return new Transfers.Sender() {
             public void file(String name, long length, java.io.InputStream in, vn.ltt.linkmouse.core.FileTransfer.Progress p) throws IOException { c.sendFile(name, length, in, p); }
@@ -960,8 +1002,26 @@ public class TouchpadActivity extends Activity {
         Transfers.sendClipboardAsync(this, s, t);
     }
 
+    private LinkClient fileTarget;
+    private android.view.DragAndDropPermissions dropPerm;
+
     private void pickFilesToSend() {
         if (clientSender() == null) { Toast.makeText(this, "Chưa kết nối.", Toast.LENGTH_SHORT).show(); return; }
+        if (client2 != null && client2.isOpen()) {
+            // Chia đôi: hỏi gửi cho máy nào.
+            String n1 = savedDevices.existingName(lastIp) == null ? lastIp : savedDevices.existingName(lastIp);
+            new AlertDialog.Builder(this).setTitle("Gửi tệp cho máy nào?")
+                    .setItems(new String[]{"Máy chính: " + n1, "Máy phụ: " + name2}, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int which) {
+                        fileTarget = which == 0 ? client : client2;
+                        openFilePicker();
+                    } }).setNegativeButton("Hủy", null).show();
+            return;
+        }
+        fileTarget = client;
+        openFilePicker();
+    }
+
+    private void openFilePicker() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(i, REQ_SEND_FILES); } catch (RuntimeException e) { Toast.makeText(this, "Không mở được bộ chọn tệp.", Toast.LENGTH_SHORT).show(); }
     }
@@ -994,7 +1054,8 @@ public class TouchpadActivity extends Activity {
         List<android.net.Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) { for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri()); }
         else if (data.getData() != null) uris.add(data.getData());
-        Transfers.Sender s = clientSender();
+        Transfers.Sender s = senderFor(fileTarget != null ? fileTarget : client);
+        fileTarget = null;
         if (!uris.isEmpty() && s != null) Transfers.sendUrisAsync(this, s, uris, null);
     }
 

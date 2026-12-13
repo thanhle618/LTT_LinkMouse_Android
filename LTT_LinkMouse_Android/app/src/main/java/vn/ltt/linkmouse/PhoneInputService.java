@@ -45,7 +45,7 @@ public class PhoneInputService extends AccessibilityService implements InputSink
     @Override public boolean onUnbind(android.content.Intent intent) {
         keepAwake(false);
         instance = null;
-        main.post(new Runnable() { public void run() { hideOverlay(); setDim(false); } });
+        main.post(new Runnable() { public void run() { hideOverlay(); hideDot(); setDim(false); } });
         return super.onUnbind(intent);
     }
 
@@ -102,6 +102,45 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         } catch (RuntimeException ignored) { }
     }
 
+    // ---- Chấm sáng nơi máy điều khiển chạm (cài đặt "touchDot" ở màn hình Bị điều khiển, mặc định bật) ----
+
+    private TouchDot dot;
+    private Prefs dotPrefs;
+    private boolean dotPressed;
+
+    private boolean dotEnabled() {
+        if (dotPrefs == null) dotPrefs = new Prefs(this);
+        return dotPrefs.bool("touchDot", true);
+    }
+
+    private void showDot() {
+        if (dot != null || wm == null || !dotEnabled()) return;
+        try {
+            dot = new TouchDot(this);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            wm.addView(dot, lp);
+        } catch (RuntimeException e) {
+            dot = null;
+        }
+    }
+
+    private void hideDot() {
+        if (dot == null || wm == null) return;
+        try { wm.removeView(dot); } catch (RuntimeException ignored) { }
+        dot = null;
+    }
+
+    private void dotAt(float x, float y) {
+        if (dot == null) { if (!dotEnabled()) return; showDot(); }
+        else if (!dotEnabled()) { hideDot(); return; }
+        if (dot != null) dot.point(x, y, dotPressed);
+    }
+
     private void showOverlay() {
         if (overlay != null || wm == null || LinkService.streaming) return;
         try {
@@ -153,15 +192,15 @@ public class PhoneInputService extends AccessibilityService implements InputSink
     // ---- InputSink (gọi từ luồng mạng, chuyển sang luồng chính) ----
 
     @Override public void onConnected(String machine, String ip) {
-        main.post(new Runnable() { public void run() { rebuildLogic(); showOverlay(); if (overlay != null) overlay.moveTo(logic.x(), logic.y()); } });
+        main.post(new Runnable() { public void run() { rebuildLogic(); showOverlay(); showDot(); if (overlay != null) overlay.moveTo(logic.x(), logic.y()); } });
     }
 
     @Override public void onDisconnected() {
-        main.post(new Runnable() { public void run() { liveAbort(); hideOverlay(); setDim(false); held.clear(); pendingScroll = null; } });
+        main.post(new Runnable() { public void run() { main.removeCallbacks(holdRun); liveAbort(); hideOverlay(); hideDot(); setDim(false); held.clear(); pendingScroll = null; } });
     }
 
     @Override public void onReset() {
-        main.post(new Runnable() { public void run() { liveAbort(); if (logic != null) logic.reset(); held.clear(); } });
+        main.post(new Runnable() { public void run() { main.removeCallbacks(holdRun); liveAbort(); if (logic != null) logic.reset(); held.clear(); } });
     }
 
     @Override public void onClipboard(String text) { }
@@ -179,8 +218,22 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         }
         List<PointerLogic.Cmd> cmds = logic.mouse(x, y, code, down, w, h, wheel, now);
         if (overlay != null) overlay.moveTo(logic.x(), logic.y());
+        if (code == 1 || code == 2) dotPressed = down;
+        dotAt(logic.x(), logic.y());
         for (PointerLogic.Cmd c : cmds) execute(c);
+        if (code == 1) {
+            // Giữ nút trái yên hơn ~150 ms: bắt đầu "đè" ngón trên màn hình ngay, để nhấn giữ + kéo (di chuyển biểu tượng...) hoạt động.
+            main.removeCallbacks(holdRun);
+            if (down && logic.dragging()) main.postDelayed(holdRun, HOLD_START_MS);
+        }
     }
+
+    private static final long HOLD_START_MS = 150;
+    private final Runnable holdRun = new Runnable() { public void run() {
+        if (logic == null) return;
+        PointerLogic.Cmd c = logic.holdBegin();
+        if (c != null) execute(c);
+    } };
 
     private final java.util.concurrent.atomic.AtomicInteger relX = new java.util.concurrent.atomic.AtomicInteger(), relY = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicBoolean relScheduled = new java.util.concurrent.atomic.AtomicBoolean();
@@ -272,9 +325,10 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         try {
             Path p = new Path();
             p.moveTo(c.xs[0], c.ys[0]);
-            p.lineTo(c.xs[1], c.ys[1]);
+            int last = c.xs.length - 1;
+            if (last > 0) p.lineTo(c.xs[last], c.ys[last]);
             liveStroke = new GestureDescription.StrokeDescription(p, 0, 30, true);
-            liveX = c.xs[1]; liveY = c.ys[1]; liveTx = liveX; liveTy = liveY;
+            liveX = c.xs[last]; liveY = c.ys[last]; liveTx = liveX; liveTy = liveY;
             liveSend(liveStroke);
         } catch (RuntimeException e) { liveStroke = null; liveBusy = false; }
     }
@@ -371,6 +425,10 @@ public class PhoneInputService extends AccessibilityService implements InputSink
         if (liveStroke != null) return;
         if (gestureBusy) { int[] p = new int[10]; System.arraycopy(s, 0, p, 0, 8); p[8] = w; p[9] = h; pendingTouch2 = p; return; }
         float fx = screenW / (float) Math.max(1, w), fy = screenH / (float) Math.max(1, h);
+        if (dotEnabled()) {
+            if (dot == null) showDot();
+            if (dot != null) dot.points(clampTo(s[0] * fx, screenW - 1), clampTo(s[1] * fy, screenH - 1), clampTo(s[2] * fx, screenW - 1), clampTo(s[3] * fy, screenH - 1));
+        }
         try {
             Path a = new Path(), b = new Path();
             a.moveTo(clampTo(s[0] * fx, screenW - 1), clampTo(s[1] * fy, screenH - 1));

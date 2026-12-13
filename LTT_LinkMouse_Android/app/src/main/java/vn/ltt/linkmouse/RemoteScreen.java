@@ -35,6 +35,8 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
     private volatile boolean shownFrame;
     private boolean signalBorderOn;
     private boolean hudOn;
+    private boolean dropHL;
+    private final Paint dropPaint = new Paint();
     private final Paint hudText = new Paint(Paint.ANTI_ALIAS_FLAG), hudBg = new Paint();
     private long hudFrames, hudBytes, hudT;
     private int hudFps;
@@ -98,6 +100,9 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
         if (on) ui.post(hudTick); else invalidate();
     }
 
+    /** Viền cam dày khi đang kéo tệp qua nửa màn hình này. */
+    void setDropHighlight(boolean on) { if (dropHL != on) { dropHL = on; invalidate(); } }
+
     private void drawHud(Canvas canvas) {
         float d = getResources().getDisplayMetrics().density;
         int rtt = overlay.rtt();
@@ -121,6 +126,13 @@ final class RemoteScreen extends FrameLayout implements RemoteScreenView.MediaOu
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         if (hudOn && overlay.frameW() > 0) drawHud(canvas);
+        if (dropHL) {
+            float d = getResources().getDisplayMetrics().density;
+            dropPaint.setStyle(Paint.Style.STROKE);
+            dropPaint.setStrokeWidth(4 * d);
+            dropPaint.setColor(Color.rgb(255, 145, 0));
+            canvas.drawRect(2 * d, 2 * d, getWidth() - 2 * d, getHeight() - 2 * d, dropPaint);
+        }
         if (!signalBorderOn) return;
         int lvl = overlay.signalLevel();
         if (lvl < 1 || lvl > 5) return;

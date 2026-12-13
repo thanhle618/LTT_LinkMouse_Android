@@ -195,6 +195,14 @@ public class ControlledActivity extends Activity {
 
         toggle = Ui.button(this, "BẬT KẾT NỐI", Ui.GREEN);
         toggle.setOnClickListener(Ui.once(new Runnable() { public void run() { toggleService(); } }));
+        final Button dotButton = Ui.button(this, "", Ui.BLUE);
+        dotButton.setText(dotLabel());
+        dotButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            Prefs p = new Prefs(ControlledActivity.this);
+            p.setBool("touchDot", !p.bool("touchDot", true));
+            dotButton.setText(dotLabel());
+        } });
+        root.addView(dotButton);
         root.addView(toggle);
         Button qrButton = Ui.button(this, "HIỆN MÃ QR ĐỂ GHÉP MÁY", Ui.BLUE);
         qrButton.setOnClickListener(Ui.once(new Runnable() { public void run() { showQr(); } }));
@@ -242,6 +250,8 @@ public class ControlledActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         }
     }
+
+    private String dotLabel() { return "CHẤM SÁNG NƠI MÁY KIA CHẠM: " + (new Prefs(this).bool("touchDot", true) ? "BẬT" : "TẮT"); }
 
     private String autoClipLabel() { return "TỰ ĐỘNG GỬI CLIPBOARD: " + (Transfers.autoClip(this) ? "BẬT" : "TẮT"); }
 
