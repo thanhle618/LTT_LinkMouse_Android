@@ -1,64 +1,53 @@
 name: Build Android APK
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'LTT_LinkMouse_Android/**'
-      - '.github/workflows/android.yml'
-
   workflow_dispatch:
-
-permissions:
-  contents: read
+  push:
+    branches: [ main ]
 
 jobs:
   build:
-    name: Build APK
     runs-on: ubuntu-latest
-
     steps:
-      - name: Cau hinh Git SHA-1
+      - name: Cau hinh Git
         run: |
           git --version
-          git config --global init.defaultObjectFormat sha1
+          git config --global init.defaultObjectFormat sha256
 
-      - name: Lay ma nguon
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v4
         with:
           ref: main
           persist-credentials: false
 
-      - name: Cai JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Cai Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Cai dat Android SDK
+      - name: Cai Android SDK
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK"
+          SM="$(command -v sdkmanager || true)"
+          [ -z "$SM" ] && SM="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1)"
+          echo "sdkmanager=$SM"
+          if [ -n "$SM" ]; then
+            yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
+            "$SM" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "Khong thay sdkmanager, dung SDK san co tren runner."
+          fi
+          echo "sdk.dir=$SDK" > LTT_LinkMouse_Android/local.properties
 
       - name: Build APK
         working-directory: LTT_LinkMouse_Android
-        run: |
-          gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --stacktrace
 
-      - name: Tai APK len
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: LTT_LinkMouse_Android_apk
           path: LTT_LinkMouse_Android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 30
